@@ -1,6 +1,6 @@
 # Redis v2 implementation checklist
 
-Current baseline: [`de5f46bf8`](https://github.com/dbt-labs/dbt/tree/de5f46bf8e58a7e6e635b6d15ebcd09482b56e2f).
+Current baseline: [`2aaa2a331`](https://github.com/dbt-labs/dbt/tree/2aaa2a33164a318858a32dcf57aa3f67a45e7678).
 Upstream changes should be contributed from the [`alberttwong/dbt`](https://github.com/alberttwong/dbt)
 fork. Keep the existing Python package and its `<2` dependencies in `v1/`.
 

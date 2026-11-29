@@ -1,10 +1,10 @@
 {
   "upstream": "https://github.com/dbt-labs/dbt",
   "fork": "https://github.com/alberttwong/dbt",
-  "baseline_commit": "de5f46bf8e58a7e6e635b6d15ebcd09482b56e2f",
+  "baseline_commit": "2aaa2a33164a318858a32dcf57aa3f67a45e7678",
   "tracking_issue": "https://github.com/redis/redis-dbt-adapter/issues/40",
-  "implementation_branch": "codex/redis-adbc-upstream",
-  "implementation_commit": "e9af305e318c086039ca39763b220f521e717490",
+  "implementation_branch": "sync/redis-adbc-upstream-20261129",
+  "implementation_commit": "7c30b42037028c64eb59a824b2e9790b18ec8eeb",
   "flight_implementation_pull_request": "https://github.com/alberttwong/dbt/pull/4",
   "auth_verification_pull_request": "https://github.com/alberttwong/dbt/pull/5",
   "connection_pull_request": "https://github.com/alberttwong/dbt/pull/1",
