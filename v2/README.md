@@ -44,13 +44,15 @@ It includes the public auth-verification documentation correction from
 [engine PR #5](https://github.com/alberttwong/dbt/pull/5); that follow-up changes
 Markdown only. The current pin also includes the upstream review refactors,
 the merge of upstream `9945d69ae`, and the decimal schema-inference fix for
-[#83](https://github.com/redis/redis-dbt-adapter/issues/83).
+[#83](https://github.com/redis/redis-dbt-adapter/issues/83). On top of that, it
+merges upstream main at `2aaa2a331`, which adds MotherDuck and moves string-literal
+escaping into `dbt_adapter_sql::literal`.
 
 ```sh
 git clone https://github.com/alberttwong/dbt.git redis-dbt-engine
 cd redis-dbt-engine
 git remote add upstream https://github.com/dbt-labs/dbt.git
-git checkout e9af305e318c086039ca39763b220f521e717490
+git checkout 7c30b42037028c64eb59a824b2e9790b18ec8eeb
 # Requires the checkout's Rust toolchain, a C/C++ toolchain, and protoc.
 cargo build -p dbt-sa-cli
 # Executable: target/debug/dbt
@@ -142,7 +144,9 @@ native workflow builds the pinned engine and can run the smoke, feature-parity,
 TLS, and full taxi suites. [Linux verification passed on October 21, 2026](https://github.com/alberttwong/redis-dbt-adapter-with-project/actions/runs/39623533131).
 Redis stays experimental and static analysis is disabled.
 
-The current candidate is pinned on engine branch `codex/redis-adbc-upstream`.
+The current candidate is pinned on engine branch `sync/redis-adbc-upstream-20261129`.
+That branch merges upstream main into `codex/redis-adbc-upstream` without changing
+it, so the open upstream PR still points at `e9af305e`.
 Its direct-Redis base is submitted as
 [upstream PR #17195](https://github.com/dbt-labs/dbt/pull/17195); the additional
 Flight implementation is merged in the engine fork's PR #4.
