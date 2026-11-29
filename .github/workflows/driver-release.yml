@@ -1,0 +1,293 @@
+name: Driver release
+
+# Nightly: when the Redis ADBC driver has a stable release that this repository
+# has no matching tag for, run CI on main against exactly that driver. If every
+# job passes, commit dbt-redis-adbc at the driver's version (v0.0.33 releases
+# 0.0.33), tag it, and run publish.yml to validate the built wheel and publish
+# it to PyPI and GitHub. A failure opens an issue for that driver version, or
+# comments on the one already open; a later successful release closes it.
+on:
+  schedule:
+    - cron: "47 8 * * *"
+  workflow_dispatch:
+    inputs:
+      driver_version:
+        description: Driver release to test, such as v0.0.33 (default the latest release)
+        type: string
+        required: false
+      release:
+        description: Release if the tests pass (only when run from main)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One attempt at a time; a queued run sees the tag an earlier run pushed.
+concurrency:
+  group: driver-release
+  cancel-in-progress: false
+
+env:
+  DRIVER_REPO: redis/redis-adbc-driver
+  ISSUE_LABEL: driver-release
+
+jobs:
+  check:
+    name: Find an unreleased driver version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      driver_version: ${{ steps.find.outputs.driver_version }}
+      version: ${{ steps.find.outputs.version }}
+      source_sha: ${{ steps.find.outputs.source_sha }}
+      unreleased: ${{ steps.find.outputs.unreleased }}
+    steps:
+      - name: Compare the driver's release with this repository's tags
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.driver_version }}
+        run: |
+          set -euo pipefail
+          # Use REST for public cross-repository reads with the workflow token.
+          if [ -n "$REQUESTED" ]; then
+            release="$(gh api "repos/$DRIVER_REPO/releases/tags/$REQUESTED")"
+          else
+            release="$(gh api "repos/$DRIVER_REPO/releases/latest")"
+          fi
+          driver="$(jq -r .tag_name <<<"$release")"
+          if [[ ! "$driver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Driver release '$driver' is not a stable vX.Y.Z release"
+            exit 1
+          fi
+          if [ "$(jq -r '.draft or .prerelease' <<<"$release")" != false ]; then
+            echo "::error::Driver release $driver is a draft or prerelease"
+            exit 1
+          fi
+          source_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+
+          # git/ref (singular) matches the exact tag only.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$driver" >/dev/null 2>"$RUNNER_TEMP/tag.err"; then
+            unreleased=false
+            if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$driver" >/dev/null 2>&1; then
+              echo "dbt-redis-adbc ${driver#v} is already released for driver $driver." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::Tag $driver exists but its GitHub release is not published; check its Publish to PyPI run (scripts/RELEASING.md, Retry a failed release)."
+            fi
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/tag.err"; then
+            unreleased=true
+            echo "Driver $driver has no matching release; testing main at \`$source_sha\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat "$RUNNER_TEMP/tag.err" >&2
+            exit 1
+          fi
+          {
+            echo "driver_version=$driver"
+            echo "version=${driver#v}"
+            echo "source_sha=$source_sha"
+            echo "unreleased=$unreleased"
+          } >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test
+    needs: check
+    if: needs.check.outputs.unreleased == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      source_ref: ${{ needs.check.outputs.source_sha }}
+      driver_version: ${{ needs.check.outputs.driver_version }}
+
+  release:
+    name: Release dbt-redis-adbc ${{ needs.check.outputs.version }}
+    needs: [check, test]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.release)
+    runs-on: ubuntu-latest
+    # publish.yml builds, reruns CI on the tagged wheel, then publishes.
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: write
+      issues: write
+    outputs:
+      tag_pushed: ${{ steps.tag.outputs.pushed }}
+      publish_run_url: ${{ steps.publish.outputs.run_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DRIVER_VERSION: ${{ needs.check.outputs.driver_version }}
+      VERSION: ${{ needs.check.outputs.version }}
+      SOURCE_SHA: ${{ needs.check.outputs.source_sha }}
+      ISSUE_TITLE: Redis ADBC driver ${{ needs.check.outputs.driver_version }} fails release validation
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.source_sha }}
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.14"
+
+      - name: Commit and tag the release version
+        id: tag
+        run: |
+          set -euo pipefail
+          python3 scripts/set_release_version.py "$VERSION" --driver "$DRIVER_VERSION"
+          (cd v1 && uv lock --check)
+          python3 scripts/verify_release.py "$DRIVER_VERSION" --source v1/adapter
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --quiet; then
+            git commit -am "chore: release dbt-redis-adbc $VERSION for Redis ADBC driver $DRIVER_VERSION"
+          fi
+          git tag -a "$DRIVER_VERSION" -m "dbt-redis-adbc $VERSION, tested with Redis ADBC driver $DRIVER_VERSION"
+
+          # Release only what was tested: if main moved, the next run tests it.
+          main="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$main" != "$SOURCE_SHA" ]; then
+            echo "::warning::main moved from $SOURCE_SHA to $main during testing; not releasing. The next run tests the new commit."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Atomic: a rejected main update also leaves the tag unpushed.
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$DRIVER_VERSION"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Pushes with the workflow token start no workflows, so publish.yml is
+      # dispatched on the tag, as a tag push would run it.
+      - name: Start Publish to PyPI
+        id: publish
+        if: steps.tag.outputs.pushed == 'true'
+        env:
+          RELEASE_SHA: ${{ steps.tag.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # Retry briefly in case the new tag is not visible to dispatch yet.
+          for attempt in 1 2 3; do
+            gh workflow run publish.yml --ref "$DRIVER_VERSION" \
+              -f tag="$DRIVER_VERSION" -f publish=true -f driver_version="$DRIVER_VERSION" && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 10
+          done
+          for attempt in $(seq 1 30); do
+            run_id="$(gh run list --workflow publish.yml --event workflow_dispatch --commit "$RELEASE_SHA" \
+              --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+            [ -n "$run_id" ] && break
+            sleep 10
+          done
+          if [ -z "$run_id" ]; then
+            echo "::error::The dispatched Publish to PyPI run for $DRIVER_VERSION did not appear"
+            exit 1
+          fi
+          url="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id"
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "run_url=$url" >> "$GITHUB_OUTPUT"
+          echo "Publishing in $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Wait for Publish to PyPI
+        if: steps.tag.outputs.pushed == 'true'
+        env:
+          RUN_ID: ${{ steps.publish.outputs.run_id }}
+        run: gh run watch "$RUN_ID" --exit-status --interval 60
+
+      - name: Note the tested driver in the release
+        if: steps.tag.outputs.pushed == 'true'
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "Tested with [Redis ADBC driver $DRIVER_VERSION](https://github.com/$DRIVER_REPO/releases/tag/$DRIVER_VERSION)."
+            echo
+            echo '```sh'
+            echo "python -m pip install dbt-redis-adbc==$VERSION"
+            echo '```'
+            echo
+            gh release view "$DRIVER_VERSION" --json body --jq .body
+          } > "$notes"
+          gh release edit "$DRIVER_VERSION" --notes-file "$notes"
+          echo "Released [dbt-redis-adbc $VERSION]($GITHUB_SERVER_URL/$GH_REPO/releases/tag/$DRIVER_VERSION)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Close this driver's failure issue
+        if: steps.tag.outputs.pushed == 'true'
+        run: |
+          set -euo pipefail
+          url="$GITHUB_SERVER_URL/$GH_REPO/releases/tag/$DRIVER_VERSION"
+          for number in $(gh issue list --label "$ISSUE_LABEL" --state open --limit 100 \
+              --json number,title --jq '.[] | select(.title == env.ISSUE_TITLE) | .number'); do
+            gh issue close "$number" --comment "Passed and released as [dbt-redis-adbc $VERSION]($url)."
+          done
+
+      # Workflow-token pushes skip docs.yml; republish the updated install guide.
+      - name: Refresh the documentation website
+        if: steps.tag.outputs.pushed == 'true'
+        run: gh workflow run docs.yml --ref main
+
+  report:
+    name: Report the failure
+    needs: [check, test, release]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DRIVER_VERSION: ${{ needs.check.outputs.driver_version }}
+      VERSION: ${{ needs.check.outputs.version }}
+      SOURCE_SHA: ${{ needs.check.outputs.source_sha }}
+      TAG_PUSHED: ${{ needs.release.outputs.tag_pushed }}
+      PUBLISH_RUN_URL: ${{ needs.release.outputs.publish_run_url }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the driver's issue
+        run: |
+          set -euo pipefail
+          failed="$(gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- [\(.name)](\(.html_url))"')"
+          body="$RUNNER_TEMP/body.md"
+          if [ -z "$DRIVER_VERSION" ]; then
+            title="Nightly driver release check fails"
+            {
+              echo "The [nightly driver release run]($RUN_URL) could not determine which Redis ADBC driver release to test."
+              echo
+              echo "Failed jobs:"
+              echo "$failed"
+            } > "$body"
+          else
+            title="Redis ADBC driver $DRIVER_VERSION fails release validation"
+            driver_url="https://github.com/$DRIVER_REPO/releases/tag/$DRIVER_VERSION"
+            {
+              echo "The [nightly driver release run]($RUN_URL) failed for [Redis ADBC driver $DRIVER_VERSION]($driver_url), so dbt-redis-adbc $VERSION was not released."
+              echo
+              echo "- Tested commit: $SOURCE_SHA"
+              if [ -n "$PUBLISH_RUN_URL" ]; then
+                echo "- Publish to PyPI run: $PUBLISH_RUN_URL"
+              fi
+              echo
+              echo "Failed jobs:"
+              echo "$failed"
+              echo
+              if [ "$TAG_PUSHED" = true ]; then
+                echo "Tag \`$DRIVER_VERSION\` is pushed, so nightly runs no longer retry it. After fixing the cause, re-run the failed jobs of the publish run (or run Publish to PyPI for the tag with publishing enabled); see [Retry a failed release]($GITHUB_SERVER_URL/$GH_REPO/blob/main/scripts/RELEASING.md#retry-a-failed-release)."
+              else
+                echo "Each nightly run retests this driver release against \`main\` and comments here while it fails. The release that passes closes this issue."
+              fi
+            } > "$body"
+          fi
+
+          export TITLE="$title"
+          number="$(gh issue list --label "$ISSUE_LABEL" --state open --limit 100 \
+            --json number,title --jq '[.[] | select(.title == env.TITLE)][0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$body"
+          else
+            if ! gh label list --limit 200 --json name --jq '.[].name' | grep -qx "$ISSUE_LABEL"; then
+              gh label create "$ISSUE_LABEL" --color B60205 \
+                --description "Nightly Redis ADBC driver release validation failed"
+            fi
+            gh issue create --title "$title" --label "$ISSUE_LABEL" --body-file "$body"
+          fi

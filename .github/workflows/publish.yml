@@ -13,6 +13,10 @@ on:
         description: Publish to PyPI and finalize GitHub release after tests pass
         type: boolean
         default: false
+      driver_version:
+        description: Redis ADBC driver release to validate with (default the latest release)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -86,6 +90,7 @@ jobs:
     with:
       source_ref: ${{ needs.build.outputs.source_sha }}
       wheel_artifact: release-distributions
+      driver_version: ${{ inputs.driver_version || '' }}
 
   publish:
     name: Publish tested distributions
