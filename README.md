@@ -11,7 +11,7 @@ Install the published adapter in a Python 3.14 environment:
 ```sh
 python3.14 -m venv .venv
 source .venv/bin/activate
-python -m pip install dbt-redis-adbc==0.3.2
+python -m pip install dbt-redis-adbc==0.0.32
 dbt --version
 ```
 

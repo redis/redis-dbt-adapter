@@ -298,7 +298,7 @@ wheels = [
 
 [[package]]
 name = "dbt-redis-adbc"
-version = "0.3.2"
+version = "0.0.32"
 source = { editable = "adapter" }
 dependencies = [
     { name = "adbc-driver-manager" },

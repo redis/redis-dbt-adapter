@@ -31,11 +31,11 @@ In a directory where you want to keep your dbt environment:
 python3.14 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install dbt-redis-adbc==0.3.2
+python -m pip install dbt-redis-adbc==0.0.32
 dbt --version
 ```
 
-The output should list `redis_adbc: 0.3.2` under plugins. The adapter's dependencies
+The output should list `redis_adbc: 0.0.32` under plugins. The adapter's dependencies
 include dbt Core 1.x, the ADBC driver manager, and PyArrow. You do not need to
 clone this repository to use the published adapter.
 
@@ -53,7 +53,7 @@ case "$(uname -s)-$(uname -m)" in
   *) echo 'No prebuilt driver for this platform; see the driver build guide.'; return 1 2>/dev/null || exit 1 ;;
 esac
 
-DRIVER_VERSION=v0.0.18
+DRIVER_VERSION=v0.0.32
 DRIVER_NAME="adbc_driver_redis-${DRIVER_VERSION}-${PLATFORM}"
 DRIVER_DIR="$PWD/redis-driver"
 DRIVER_URL="https://github.com/redis/redis-adbc-driver/releases/download/${DRIVER_VERSION}"
@@ -73,7 +73,7 @@ test -f "$REDIS_ADBC_DRIVER" && echo "Driver: $REDIS_ADBC_DRIVER"
 ```
 
 A successful checksum check prints `OK`. Downloads come from the public
-[driver release](https://github.com/redis/redis-adbc-driver/releases/tag/v0.0.18).
+[driver release](https://github.com/redis/redis-adbc-driver/releases/tag/v0.0.32).
 Other platforms require a [source build](https://github.com/redis/redis-adbc-driver/blob/main/docs/driver-reference.md#building-and-testing).
 Keep `REDIS_ADBC_DRIVER` available when opening a new shell, or export it again
 with the absolute path printed above.
