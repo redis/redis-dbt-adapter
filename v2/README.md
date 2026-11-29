@@ -46,13 +46,16 @@ Markdown only. The current pin also includes the upstream review refactors,
 the merge of upstream `9945d69ae`, and the decimal schema-inference fix for
 [#83](https://github.com/redis/redis-dbt-adapter/issues/83). On top of that, it
 merges upstream main at `2aaa2a331`, which adds MotherDuck and moves string-literal
-escaping into `dbt_adapter_sql::literal`.
+escaping into `dbt_adapter_sql::literal`. It also quotes Redis identifiers that
+contain an uppercase letter, since Redis folds unquoted names to lowercase;
+without that, unit-test fixtures for mixed-case columns such as `"LocationID"`
+fail with SQLSTATE 42703.
 
 ```sh
 git clone https://github.com/alberttwong/dbt.git redis-dbt-engine
 cd redis-dbt-engine
 git remote add upstream https://github.com/dbt-labs/dbt.git
-git checkout 7c30b42037028c64eb59a824b2e9790b18ec8eeb
+git checkout 1c434de5fe01c45a32a25a5ee4055395f3f41351
 # Requires the checkout's Rust toolchain, a C/C++ toolchain, and protoc.
 cargo build -p dbt-sa-cli
 # Executable: target/debug/dbt
