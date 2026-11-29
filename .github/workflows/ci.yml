@@ -2,6 +2,8 @@ name: CI
 
 # Every PR, push, nightly run and release validation uses the latest published
 # Redis ADBC driver release for the whole project, demos and adapter tests.
+# Callers can pin a driver release instead (driver-release.yml tests the exact
+# release it is about to match).
 on:
   workflow_call:
     inputs:
@@ -10,9 +12,15 @@ on:
         type: string
         required: true
       wheel_artifact:
-        description: Artifact from this run containing the built release wheel
+        description: Artifact from this run containing the built release wheel (default the editable source)
         type: string
-        required: true
+        required: false
+        default: ''
+      driver_version:
+        description: Redis ADBC driver release to test (default the latest release)
+        type: string
+        required: false
+        default: ''
   pull_request:
   push:
     branches: [main]
@@ -141,12 +149,14 @@ jobs:
           uv run --no-sync python "$RUNNER_TEMP/release-tools/check_wheel_install.py" "$RUNNER_TEMP/release-dist"
           echo UV_NO_SYNC=1 >> "$GITHUB_ENV"
 
-      - name: Choose the latest driver release
+      - name: Choose the driver release
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.driver_version }}
         run: |
           # Use REST for public cross-repository reads with the workflow token.
-          version="$(gh api repos/redis/redis-adbc-driver/releases/latest --jq .tag_name)"
+          version="${REQUESTED:-$(gh api repos/redis/redis-adbc-driver/releases/latest --jq .tag_name)}"
+          echo "Testing Redis ADBC driver ${version}"
           echo "DRIVER_VERSION=${version}" >> "$GITHUB_ENV"
 
       # The public driver repository uses the workflow token for release API
@@ -258,12 +268,14 @@ jobs:
           uv run --no-sync python "$RUNNER_TEMP/release-tools/check_wheel_install.py" "$RUNNER_TEMP/release-dist"
           echo UV_NO_SYNC=1 >> "$GITHUB_ENV"
 
-      - name: Choose the latest driver release
+      - name: Choose the driver release
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.driver_version }}
         run: |
           # Use REST for public cross-repository reads with the workflow token.
-          version="$(gh api repos/redis/redis-adbc-driver/releases/latest --jq .tag_name)"
+          version="${REQUESTED:-$(gh api repos/redis/redis-adbc-driver/releases/latest --jq .tag_name)}"
+          echo "Testing Redis ADBC driver ${version}"
           echo "DRIVER_VERSION=${version}" >> "$GITHUB_ENV"
 
       # The public driver repository uses the workflow token for release API
