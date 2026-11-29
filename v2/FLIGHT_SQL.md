@@ -19,7 +19,7 @@ instructions. Check out the merged pin in a clean engine repository, then build:
 
 ```sh
 cd /path/to/dbt-engine
-git checkout 1c434de5fe01c45a32a25a5ee4055395f3f41351
+git checkout 555675b8d7635a691ced9f79d269761d3ae39820
 cargo build -p dbt-sa-cli
 ```
 
