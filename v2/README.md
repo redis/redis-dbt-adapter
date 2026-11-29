@@ -147,9 +147,9 @@ native workflow builds the pinned engine and can run the smoke, feature-parity,
 TLS, and full taxi suites. [Linux verification passed on October 21, 2026](https://github.com/alberttwong/redis-dbt-adapter-with-project/actions/runs/39623533131).
 Redis stays experimental and static analysis is disabled.
 
-The current candidate is pinned on engine branch `sync/redis-adbc-upstream-20261129`.
-That branch merges upstream main into `codex/redis-adbc-upstream` without changing
-it, so the open upstream PR still points at `e9af305e`.
+The current candidate is pinned on engine branch `codex/redis-adbc-upstream`, and
+the pinned commit is that branch's head. It merges upstream main at `2aaa2a331` and
+adds the Redis identifier-quoting fix.
 Its direct-Redis base is submitted as
 [upstream PR #17195](https://github.com/dbt-labs/dbt/pull/17195); the additional
 Flight implementation is merged in the engine fork's PR #4.
