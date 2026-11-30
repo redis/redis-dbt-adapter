@@ -55,7 +55,7 @@ fail with SQLSTATE 42703.
 git clone https://github.com/alberttwong/dbt.git redis-dbt-engine
 cd redis-dbt-engine
 git remote add upstream https://github.com/dbt-labs/dbt.git
-git checkout 1c434de5fe01c45a32a25a5ee4055395f3f41351
+git checkout 118e906c9d180a204336e5772dd6c576797ad8e4
 # Requires the checkout's Rust toolchain, a C/C++ toolchain, and protoc.
 cargo build -p dbt-sa-cli
 # Executable: target/debug/dbt
