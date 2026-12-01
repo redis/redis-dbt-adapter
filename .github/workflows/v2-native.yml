@@ -1,8 +1,28 @@
 name: Native dbt v2 parity
 
 on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_call:
+    inputs:
+      source_ref:
+        description: Exact source commit to validate
+        type: string
+        required: true
+      driver_version:
+        description: Exact driver release to validate
+        type: string
+        required: true
+      taxi:
+        description: Run the full taxi project and demos
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
+      driver_version:
+        description: Driver release to test (default the configured driver policy)
+        type: string
+        required: false
       taxi:
         description: Run the full taxi project and demos (downloads the TLC CSV)
         type: boolean
@@ -13,6 +33,11 @@ permissions:
 
 jobs:
   redis-native:
+    name: Native parity (${{ matrix.driver }})
+    strategy:
+      fail-fast: false
+      matrix:
+        driver: ${{ fromJSON(github.event_name == 'schedule' && inputs.source_ref == '' && '["configured", "latest"]' || '["requested"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -22,6 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source_ref || github.sha }}
           persist-credentials: false
 
       - name: Provision Redis Enterprise with TLS and a named user
@@ -34,6 +60,8 @@ jobs:
         id: sources
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUESTED_DRIVER: ${{ inputs.driver_version }}
+          DRIVER_CHANNEL: ${{ matrix.driver }}
         run: |
           python3 - <<'PY'
           import json, os, re, subprocess
@@ -41,9 +69,12 @@ jobs:
           data = json.loads(Path("v2/upstream.json").read_text())
           commit = data["implementation_commit"]
           assert re.fullmatch(r"[0-9a-f]{40}", commit), "Engine commit must be pinned"
+          requested = os.environ["REQUESTED_DRIVER"]
+          if not requested:
+              requested = "latest" if os.environ["DRIVER_CHANNEL"] == "latest" else data["driver_version"]
           release = subprocess.check_output(
               ["bash", "v1/scripts/resolve_driver_version.sh"], text=True,
-              env={**os.environ, "DRIVER_VERSION": data["driver_version"]},
+              env={**os.environ, "DRIVER_VERSION": requested},
           ).strip()
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print(f"engine_commit={commit}", file=output)
@@ -81,7 +112,7 @@ jobs:
       - name: Test local Arrow runtime
         run: .venv-v2/bin/python -m unittest discover -s engine/crates/dbt-adapter/tests/python -v
 
-      - name: Download latest Redis ADBC driver release
+      - name: Download resolved Redis ADBC driver release
         env:
           GH_TOKEN: ${{ github.token }}
           DRIVER_VERSION: ${{ steps.sources.outputs.driver_version }}
@@ -118,11 +149,11 @@ jobs:
           python3 v2/smoke.py --dbt "$GITHUB_WORKSPACE/engine/target/debug/dbt" --build
 
       - name: Download taxi data
-        if: inputs.taxi
+        if: inputs.taxi || (github.event_name == 'schedule' && inputs.source_ref == '')
         run: bash v1/scripts/download_data.sh
 
       - name: Run full taxi project and demos
-        if: inputs.taxi
+        if: inputs.taxi || (github.event_name == 'schedule' && inputs.source_ref == '')
         env:
           REDIS_ADBC_DRIVER: ${{ github.workspace }}/v1/driver/libadbc_driver_redis.so
         run: python3 v2/taxi.py --dbt "$GITHUB_WORKSPACE/engine/target/debug/dbt" --csv "$GITHUB_WORKSPACE/v1/data/yellow_tripdata_2019-01.csv.gz"
@@ -157,7 +188,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: native-validation-provenance
+          name: native-validation-provenance-${{ matrix.driver }}
           path: |
             ${{ runner.temp }}/native-versions.json
             engine/Cargo.lock

@@ -29,7 +29,12 @@ every night at 08:47 UTC:
 
 1. It finds the driver's latest stable release. If this repository already has
    a tag with that name, it stops.
-2. It runs the whole CI workflow on `main` against exactly that driver release.
+2. It runs the whole CI workflow and **Native dbt v2 parity** on the same
+   immutable `main` commit against exactly that driver release. Native parity
+   includes smoke, feature parity, TLS/authentication, and the full taxi project
+   and demos, including staging unit tests. Both workflows must pass before a
+   release can be tagged; native parity failures update the same `driver-release`
+   issue as CI failures.
 3. If every job passes, it runs `scripts/set_release_version.py` to set the
    package, runtime, lockfile and installation-guide versions, commits the
    change to `main` as `github-actions[bot]`, and pushes it with the tag. If

@@ -1,8 +1,8 @@
 name: Driver release
 
 # Nightly: when the Redis ADBC driver has a stable release that this repository
-# has no matching tag for, run CI on main against exactly that driver. If every
-# job passes, commit dbt-redis-adbc at the driver's version (v0.0.33 releases
+# has no matching tag for, run CI and full native v2 parity on main against
+# exactly that driver. If every job passes, commit dbt-redis-adbc at the driver's version (v0.0.33 releases
 # 0.0.33), tag it, and run publish.yml to validate the built wheel and publish
 # it to PyPI and GitHub. A failure opens an issue for that driver version, or
 # comments on the one already open; a later successful release closes it.
@@ -98,9 +98,19 @@ jobs:
       source_ref: ${{ needs.check.outputs.source_sha }}
       driver_version: ${{ needs.check.outputs.driver_version }}
 
+  native-parity:
+    name: Native v2 release validation
+    needs: check
+    if: needs.check.outputs.unreleased == 'true'
+    uses: ./.github/workflows/v2-native.yml
+    with:
+      source_ref: ${{ needs.check.outputs.source_sha }}
+      driver_version: ${{ needs.check.outputs.driver_version }}
+      taxi: true
+
   release:
     name: Release dbt-redis-adbc ${{ needs.check.outputs.version }}
-    needs: [check, test]
+    needs: [check, test, native-parity]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.release)
     runs-on: ubuntu-latest
     # publish.yml builds, reruns CI on the tagged wheel, then publishes.
@@ -226,7 +236,7 @@ jobs:
 
   report:
     name: Report the failure
-    needs: [check, test, release]
+    needs: [check, test, native-parity, release]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5

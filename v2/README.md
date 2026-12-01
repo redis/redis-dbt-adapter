@@ -142,9 +142,25 @@ Run the runner unit tests without a database:
 python3 -m unittest discover -s v2/tests -v
 ```
 
-CI runs those unit tests separately from the v1 functional suite. The manual
-native workflow builds the pinned engine and can run the smoke, feature-parity,
-TLS, and full taxi suites. [Linux verification passed on October 21, 2026](https://github.com/alberttwong/redis-dbt-adapter-with-project/actions/runs/39623533131).
+CI runs those unit tests separately from the v1 functional suite. The
+[Native dbt v2 parity workflow](../.github/workflows/v2-native.yml) builds the
+pinned engine and runs smoke, feature parity, TLS, and full taxi suites nightly
+at 06:23 UTC. Separate lanes test the configured `v2/upstream.json` driver policy
+and the latest stable driver release; the configured policy currently resolves
+`latest` too. Both lanes retain their resolved driver and engine provenance.
+Manual runs accept a driver override and can skip taxi; scheduled and automated
+release validation always include taxi. Every driver-matched automatic release
+must pass this workflow on the exact source commit and driver being released.
+
+[Flight SQL qualification](../.github/workflows/v2-flight.yml) runs nightly at
+06:37 UTC against latest stable and driver `main`, using a separate Enterprise
+TLS fixture per lane. Manual runs retain the existing stable-comparison option.
+Failed scheduled native, Flight, or CI runs open an issue labeled
+`scheduled-validation` with a link to the failed run and tested commit; later
+failures comment on the open issue for that workflow. Close it after verifying
+a successful run.
+
+[Linux verification passed on October 21, 2026](https://github.com/alberttwong/redis-dbt-adapter-with-project/actions/runs/39623533131).
 Redis stays experimental and static analysis is disabled.
 
 The current candidate is pinned on engine branch `codex/redis-adbc-upstream`, and
