@@ -1,6 +1,8 @@
 name: Native v2 Flight SQL qualification
 
 on:
+  schedule:
+    - cron: "37 6 * * *"
   workflow_dispatch:
     inputs:
       compare_stable:
@@ -18,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        driver: ${{ fromJSON(inputs.compare_stable && '["stable", "main"]' || '["main"]') }}
+        driver: ${{ fromJSON((github.event_name == 'schedule' || inputs.compare_stable) && '["stable", "main"]' || '["main"]') }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_BUILD_JOBS: "2"

@@ -59,7 +59,7 @@ jobs:
           uvx --python ${{ matrix.python }} pip-audit==2.10.1 --no-deps --disable-pip -r "$RUNNER_TEMP/v1-requirements.txt"
           uvx --python ${{ matrix.python }} pip-audit==2.10.1 --no-deps --disable-pip -r v2/requirements-python.txt
 
-  # Fast runner tests; the pinned native engine has a separate manual workflow.
+  # Fast runner tests; the pinned native engine has a separate parity workflow.
   v2-harness:
     name: v2 smoke runner tests
     runs-on: ubuntu-latest
@@ -78,6 +78,9 @@ jobs:
           if [ -d scripts/tests ]; then
             uv run --no-project --python 3.14 python -m unittest discover -s scripts/tests -v
           fi
+
+      - name: Test release gates and scheduled failure reporting
+        run: uv run --no-project --python 3.14 --with pyyaml==6.0.3 python -m unittest discover -s .github/tests -v
 
       - name: Test the microbatch failure boundary and recovery checks
         run: uv run --no-project --python 3.14 python -m unittest discover -s v1/scripts/tests -v
