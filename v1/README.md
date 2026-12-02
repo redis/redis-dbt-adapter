@@ -176,7 +176,8 @@ Keep certificate verification enabled. For a private CA, set
 `REDIS_TLS_CA_FILE` to its PEM bundle; the profile passes it through the
 driver's `adbc.redis.tls_ca_file` option on macOS and Linux. Set `REDIS_TIME_ZONE` for the session time
 zone (UTC by default) and `REDIS_ADBC_DRIVER` for the driver location.
-Redis Flex (RAM + SSD) databases aren't supported.
+Redis Flex (RAM + SSD) databases need the driver's experimental Flex mode;
+see [Redis Flex (experimental)](#redis-flex-experimental).
 
 ## Project guide
 
@@ -184,7 +185,7 @@ Redis Flex (RAM + SSD) databases aren't supported.
 
 | Command | What happens in Redis |
 |-|-|
-| `dbt debug` | Opens an ADBC connection. The driver checks that the Query Engine is available (`FT._LIST`) and that `FT.AGGREGATE` works, which is how it refuses Redis Flex |
+| `dbt debug` | Opens an ADBC connection. The driver checks that the Query Engine is available (`FT._LIST`) and that `FT.AGGREGATE` works. On Redis Flex without the driver's Flex mode, passing doesn't mean tables can be built; see [Redis Flex (experimental)](#redis-flex-experimental) |
 | `dbt seed` | 4 lookup CSVs (zones, payment types, rate codes, vendors), loaded with ADBC bulk ingest; reloads use `TRUNCATE` |
 | `dbt run-operation load_raw_trips` | Streams the 134 MB gzipped CSV with pyarrow, keeps every 50th row (~153k trips across January), adds `trip_id` (the trip's row number in the file), and bulk-ingests it into `raw.yellow_tripdata` in 6–10 s |
 | `dbt run` | 5 views and 8 tables, rebuilt with dbt's create-then-`ALTER … RENAME` swap, and `agg_daily_revenue_zscores`, a Python model: dbt reads `agg_daily_revenue` into its own process as a pyarrow Table, and the result is bulk-ingested into the new table; plus 2 incremental models built from a `CREATE TEMPORARY TABLE`: `fct_trips` with `MERGE`, and `agg_zone_daily` with delete+insert on `(pickup_date, pickup_location_id)`. `dim_zones` has an enforced contract, so it's created from its DDL (with `NOT NULL` and `CHECK` constraints) and then filled with `INSERT`. The marts' descriptions are stored with `COMMENT ON` |
@@ -563,6 +564,52 @@ the dbt features above all work. These limits come from the design:
   RBAC support and provisioned dedicated Redis Software ACLs. Other privileges,
   view grants and Flight SQL grants are unsupported. Without configuration,
   grants retain the historical skip-with-warning behavior.
+
+### Redis Flex (experimental)
+
+[Redis Flex](https://redis.io/docs/latest/operate/rs/flex/) keeps most of a
+database on SSD. The driver doesn't support it by default: its tables need
+`SORTABLE` fields and `FT.AGGREGATE` cursors, which Search on Flex lacks.
+Older Flex builds are refused when dbt connects. On Redis Software 8.2.6,
+`dbt debug` passes but creating a table fails, so a passing `dbt debug`
+doesn't show that a Flex database works.
+
+The driver has an experimental Flex mode for Redis Software. Turn it on by
+adding this to the profile's `driver_options`, next to any options already
+there:
+
+```yaml
+      driver_options:
+        adbc.redis.flex: true
+```
+
+In this mode the driver reads tables without sorted indexes or aggregate
+cursors, and does the sorting and aggregation itself. When dbt connects, the
+driver creates and drops a temporary index and HASH to check that the
+database can serve it, and refuses the connection if the check fails. The
+database user needs permission for that. The mode needs:
+
+- Redis Software Flex with Search. It was validated on 8.2.6 (Search 8.8.8);
+  8.2.0 lacks the `NUMERIC` fields it uses. Redis Cloud Flex isn't
+  established.
+- RESP3 and the `noeviction` policy.
+- With `transport: flightsql`, the option set on the Flight server: the
+  adapter rejects `adbc.redis.*` driver options for Flight SQL.
+
+These dbt features don't work in Flex mode, because the driver doesn't
+support the SQL they run there:
+
+- `indexes` configs (`CREATE INDEX`).
+- `materialized_view` models.
+- `on_schema_change: append_new_columns` or `sync_all_columns`, which alter
+  a table's columns.
+
+Expect slower queries than on a RAM database: the driver makes no
+performance-parity claim, and some of its benchmark queries on Flex still
+take longer than their 60 s deadline. This project and the adapter's test suite haven't been run on
+Flex, and CI doesn't test it. See the driver's
+[Flex mode scope and evidence](https://github.com/redis/redis-adbc-driver/blob/main/docs/redis-flex-stopgap.md)
+and its [open Flex issues](https://github.com/redis/redis-adbc-driver/issues?q=is%3Aissue+is%3Aopen+flex).
 
 
 ## Redis operations
