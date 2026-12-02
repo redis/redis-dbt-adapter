@@ -21,6 +21,58 @@ def publication(workspace=b'one'):
 
 
 class PublicationGateTests(unittest.TestCase):
+    def test_publication_commands_share_key_and_argument_layout(self):
+        for command in (b'EVAL', b'EVALSHA', b'FCALL', b'fcall'):
+            with self.subTest(command=command):
+                gate = PublicationGate()
+                gate.arm()
+                # Modern snapshot control includes metadata and reader keys.
+                keys = [b'adbc:{meta}:snapshot:catalog', b'metadata-keys',
+                        b'metadata-map', b'graph', b'data-queue', b'compaction-queue',
+                        b'compaction-candidates', b'reader-directory', b'reader']
+                args = [command, b'control-function-or-script', str(len(keys)).encode(),
+                        *keys, b'publish', b'lease', b'workspace', b'root', b'30000']
+                before = args.copy()
+                self.assertTrue(gate.select(args))
+                before[3 + len(keys)] = b'seal'
+                self.assertEqual(args, before)
+                self.assertEqual(gate.record(b':1\r\n'), b':0\r\n')
+                self.assertEqual(gate.receipt()['refused_cas'], 1)
+                self.assertEqual(len(gate.receipt()['workspaces']), 1)
+
+    def test_function_calls_preserve_skip_rebase_and_retry_bound(self):
+        gate = PublicationGate()
+        gate.arm(limit=1, skip=1)
+
+        def call(workspace):
+            args = publication(workspace)
+            args[0] = b'FCALL'
+            return args
+
+        self.assertFalse(gate.select(call(b'temp-setup')))
+        for _ in range(4):
+            self.assertTrue(gate.select(call(b'refused-write')))
+            self.assertEqual(gate.record(b':1\r\n'), b':0\r\n')
+        self.assertFalse(gate.select(call(b'fresh-retry')))
+        self.assertEqual(gate.receipt()['refused_cas'], 4)
+        self.assertEqual(len(gate.receipt()['workspaces']), 1)
+        self.assertEqual(gate.receipt()['passed_publications'], 1)
+
+    def test_unrelated_and_read_only_function_calls_are_untouched(self):
+        gate = PublicationGate()
+        gate.arm()
+        for command, key, operation in (
+                (b'FCALL_RO', b'adbc:{meta}:snapshot:catalog', b'publish'),
+                (b'FCALL', b'other-key', b'publish'),
+                (b'FCALL', b'adbc:{meta}:snapshot:catalog', b'acquire'),
+                (b'FCALL', b'adbc:{meta}:snapshot:catalog', b'publish_temp')):
+            with self.subTest(command=command, key=key, operation=operation):
+                args = [command, b'function', b'1', key, operation, b'lease', b'workspace']
+                before = args.copy()
+                self.assertFalse(gate.select(args))
+                self.assertEqual(args, before)
+        self.assertEqual(gate.receipt()['workspaces'], [])
+
     def test_refuses_all_rebases_of_only_first_workspace(self):
         gate = PublicationGate()
         gate.arm()

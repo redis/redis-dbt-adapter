@@ -80,7 +80,10 @@ class PublicationGate:
             self.started = time.monotonic()
 
     def select(self, args):
-        if len(args) < 4 or args[0].lower() not in (b'eval', b'evalsha'):
+        # Current drivers invoke the snapshot control function with FCALL;
+        # older releases used EVAL/EVALSHA with the same key/argument layout.
+        # Read-only variants cannot publish and must remain untouched.
+        if len(args) < 4 or args[0].lower() not in (b'eval', b'evalsha', b'fcall'):
             return False
         count = int(args[2])
         index = 3 + count

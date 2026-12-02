@@ -16,6 +16,61 @@ fractional decimal schema-inference fix for
 [#83](https://github.com/redis/redis-dbt-adapter/issues/83). Redis and Flight
 remain experimental. Original failing evidence is preserved in the earlier records.
 
+## Flight refusal fix and live qualification: December 2, 2026
+
+[Issue #98](https://github.com/redis/redis-dbt-adapter/issues/98) tracks the
+[failed scheduled run](https://github.com/redis/redis-dbt-adapter/actions/runs/46829050537).
+The retained stable-channel receipt used Redis ADBC `v0.0.32`, revision
+`3fada6f51ed30ed7d0c35f8414b8a3e09dd5ced9`, and engine
+`118e906c9d180a204336e5772dd6c576797ad8e4`. Security, smoke, Python/CSV parity
+and Rust protocol checks passed; native refusal qualification failed with zero
+selected workspaces and zero refused publications. Proxy protocol errors were
+empty. These are the original scheduled run's results, preserved separately
+from the new live qualifications below.
+
+The driver now invokes snapshot control through `FCALL`, which the fault proxy
+previously ignored. The proxy now recognizes that command alongside
+`EVAL`/`EVALSHA`. Local regressions cover multiple key arguments, seal-only
+rewriting, refusal after successful seal, setup skipping, repeated workspace
+rebases, a fresh retry, and untouched read-only/unrelated function calls. The
+new FCALL regressions fail against the original proxy; all 62 v2 runner tests
+pass with the fix. The engine's eight Python runtime tests and three focused
+native retry tests also pass locally.
+
+Full live macOS arm64 and Linux x86_64 qualifications now pass for both the
+latest stable driver and driver main. All four used engine
+`118e906c9d180a204336e5772dd6c576797ad8e4`,
+Flight server source `e4dcbd37322536f73ef923e0ab4b76a1abf3d4dc`, and integration
+candidate `b4baf562a298e32e9ac91311c40f3c4f73b8616d`. Go was 1.27.4; the separate
+Python runtime was 3.14.10 on macOS and 3.14.4 on Linux, with PyArrow 26.0.0
+and ADBC Flight/manager 1.13.0.
+
+| Channel | Actual Redis ADBC revision | macOS receipt | Linux receipt |
+| --- | --- | --- | --- |
+| Latest stable `v0.0.32` | `3fada6f51ed30ed7d0c35f8414b8a3e09dd5ced9` | [Passed](../docs/validation/issue98-2026-12-02/macos-stable/qualification.json) | [Passed](../docs/validation/issue98-2026-12-02/linux-stable/qualification.json) |
+| Driver main | `94248c238295382ca781f509ea74c4cee4cf46d0` | [Passed](../docs/validation/issue98-2026-12-02/macos-main/qualification.json) | [Passed](../docs/validation/issue98-2026-12-02/linux-main/qualification.json) |
+
+The isolated local Enterprise 8.6.2 database used three shards, QPF 4x, verified
+TLS and named-user authentication. Its database limit was 1 GiB: the standard
+2 GiB database could not be placed with other local Docker workloads running.
+The qualification's probe set and assertions were unchanged.
+The [successful Linux workflow](https://github.com/redis/redis-dbt-adapter/actions/runs/46923117311)
+provisioned the standard 2 GiB database independently for each channel and also
+passed the engine Python, auth, schema, adapter and retry suites. Its artifacts
+retain the full logs and dependency lockfile.
+
+All four runs passed security, smoke, Python/CSV parity, the native Rust protocol
+probe, all seven refusal scenarios, same-session cancellation and proxy
+shutdown. Refusal receipts record one workspace and nine sealed CAS refusals
+for a successful retry, exactly 20 workspaces and 180 refusals for each bounded
+native/script/Arrow case, and one attempt for a one-shot Arrow reader. The
+committed script prefix and session settings/temporary data were preserved;
+schema cleanup passed. Cancellation observed a live lease, preserved the time
+zone and temporary value, and left zero active leases. All proxy error lists
+were empty. The adjacent `refusal.json` and `session-cancellation.json` files
+retain the counts and timings; qualification receipts retain source and binary
+hashes. These runs qualify this fixture fix, not the full taxi workflow.
+
 ## Direct-Redis qualification: November 16, 2026
 
 The direct-Redis qualification used engine
