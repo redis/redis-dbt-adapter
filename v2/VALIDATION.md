@@ -16,6 +16,26 @@ fractional decimal schema-inference fix for
 [#83](https://github.com/redis/redis-dbt-adapter/issues/83). Redis and Flight
 remain experimental. Original failing evidence is preserved in the earlier records.
 
+## Flight refusal fixture regression: December 2, 2026
+
+[Issue #98](https://github.com/redis/redis-dbt-adapter/issues/98) tracks the
+[failed scheduled run](https://github.com/redis/redis-dbt-adapter/actions/runs/46829050537).
+The retained stable-channel receipt used Redis ADBC `v0.0.32`, revision
+`3fada6f51ed30ed7d0c35f8414b8a3e09dd5ced9`, and engine
+`118e906c9d180a204336e5772dd6c576797ad8e4`. Security, smoke, Python/CSV parity
+and Rust protocol checks passed; native refusal qualification failed with zero
+selected workspaces and zero refused publications. Proxy protocol errors were
+empty. These are the scheduled run's results, not a new live qualification.
+
+The driver now invokes snapshot control through `FCALL`, which the fault proxy
+previously ignored. The proxy now recognizes that command alongside
+`EVAL`/`EVALSHA`. Local regressions cover multiple key arguments, seal-only
+rewriting, refusal after successful seal, setup skipping, repeated workspace
+rebases, a fresh retry, and untouched read-only/unrelated function calls. The
+new FCALL regressions fail against the original proxy; all 62 v2 runner tests
+pass with the fix. Those local tests use protocol fixtures, not a live driver.
+Full native Flight qualification must be rerun before closing #98.
+
 ## Direct-Redis qualification: November 16, 2026
 
 The direct-Redis qualification used engine

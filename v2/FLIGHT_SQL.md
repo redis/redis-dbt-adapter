@@ -168,7 +168,10 @@ and records the actual driver commit, even when using a moving source ref.
 The qualifier places a loopback TLS proxy between its owned Flight server and
 the dedicated Redis backend. For selected publication workspaces, it executes
 the driver's real seal operation and returns CAS refusal only after a successful
-seal. The real driver exhausts its metadata rebase attempts and returns the
+seal. The proxy recognizes snapshot control through `FCALL` (current drivers)
+and `EVAL`/`EVALSHA` (older drivers), preserving the keys and remaining arguments
+while changing only the publication operation to seal. The real driver exhausts
+its metadata rebase attempts and returns the
 Flight refusal envelope; SQL and Flight responses are never mocked. All other
 Redis traffic, including authentication, is forwarded. Do not use this fault
 fixture with a shared database.
