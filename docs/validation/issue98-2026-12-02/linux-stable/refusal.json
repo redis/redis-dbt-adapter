@@ -1,0 +1,304 @@
+{
+  "status": "passed",
+  "checks": {
+    "native_retry": {
+      "workspaces": [
+        {
+          "calls": 9,
+          "first_seconds": 1.5798193670002547
+        }
+      ],
+      "refused_cas": 9,
+      "passed_publications": 2
+    },
+    "native_20_attempt_bound": {
+      "workspaces": [
+        {
+          "calls": 9,
+          "first_seconds": 1.575452377000147
+        },
+        {
+          "calls": 9,
+          "first_seconds": 5.381551221999871
+        },
+        {
+          "calls": 9,
+          "first_seconds": 9.247476219999953
+        },
+        {
+          "calls": 9,
+          "first_seconds": 13.206880502999866
+        },
+        {
+          "calls": 9,
+          "first_seconds": 17.373578447
+        },
+        {
+          "calls": 9,
+          "first_seconds": 21.92970186599996
+        },
+        {
+          "calls": 9,
+          "first_seconds": 26.491590869999982
+        },
+        {
+          "calls": 9,
+          "first_seconds": 31.0496759319999
+        },
+        {
+          "calls": 9,
+          "first_seconds": 35.59971958799997
+        },
+        {
+          "calls": 9,
+          "first_seconds": 40.15439427000001
+        },
+        {
+          "calls": 9,
+          "first_seconds": 44.714512642000045
+        },
+        {
+          "calls": 9,
+          "first_seconds": 49.27531841100017
+        },
+        {
+          "calls": 9,
+          "first_seconds": 53.83566980200021
+        },
+        {
+          "calls": 9,
+          "first_seconds": 58.38431736499979
+        },
+        {
+          "calls": 9,
+          "first_seconds": 62.94581471799984
+        },
+        {
+          "calls": 9,
+          "first_seconds": 67.50474538700018
+        },
+        {
+          "calls": 9,
+          "first_seconds": 72.05968830700021
+        },
+        {
+          "calls": 9,
+          "first_seconds": 76.61927570499984
+        },
+        {
+          "calls": 9,
+          "first_seconds": 81.18146016699984
+        },
+        {
+          "calls": 9,
+          "first_seconds": 85.73121674599997
+        }
+      ],
+      "refused_cas": 180,
+      "passed_publications": 1
+    },
+    "native_statement_boundary": {
+      "workspaces": [
+        {
+          "calls": 9,
+          "first_seconds": 1.5547154229998341
+        },
+        {
+          "calls": 9,
+          "first_seconds": 4.620805316999849
+        },
+        {
+          "calls": 9,
+          "first_seconds": 7.740632092999931
+        },
+        {
+          "calls": 9,
+          "first_seconds": 10.954936115999772
+        },
+        {
+          "calls": 9,
+          "first_seconds": 14.37073019599984
+        },
+        {
+          "calls": 9,
+          "first_seconds": 18.18567218299995
+        },
+        {
+          "calls": 9,
+          "first_seconds": 22.000608149000072
+        },
+        {
+          "calls": 9,
+          "first_seconds": 25.82805489700013
+        },
+        {
+          "calls": 9,
+          "first_seconds": 29.647712602999945
+        },
+        {
+          "calls": 9,
+          "first_seconds": 33.47005449500011
+        },
+        {
+          "calls": 9,
+          "first_seconds": 37.29469228500011
+        },
+        {
+          "calls": 9,
+          "first_seconds": 41.11766291799995
+        },
+        {
+          "calls": 9,
+          "first_seconds": 44.93663270199977
+        },
+        {
+          "calls": 9,
+          "first_seconds": 48.764870496000185
+        },
+        {
+          "calls": 9,
+          "first_seconds": 52.586240152999835
+        },
+        {
+          "calls": 9,
+          "first_seconds": 56.40650524400007
+        },
+        {
+          "calls": 9,
+          "first_seconds": 60.22391110399985
+        },
+        {
+          "calls": 9,
+          "first_seconds": 64.03960156999983
+        },
+        {
+          "calls": 9,
+          "first_seconds": 67.85791479699992
+        },
+        {
+          "calls": 9,
+          "first_seconds": 71.67767714899992
+        }
+      ],
+      "refused_cas": 180,
+      "passed_publications": 0
+    },
+    "arrow_empty_fresh_reader": {
+      "workspaces": [
+        {
+          "calls": 9,
+          "first_seconds": 0.607273307000014
+        }
+      ],
+      "refused_cas": 9,
+      "passed_publications": 1
+    },
+    "arrow_nonempty_fresh_input": {
+      "workspaces": [
+        {
+          "calls": 9,
+          "first_seconds": 0.47821430100020734
+        }
+      ],
+      "refused_cas": 9,
+      "passed_publications": 1
+    },
+    "arrow_20_attempt_bound": {
+      "workspaces": [
+        {
+          "calls": 9,
+          "first_seconds": 0.4729405600000973
+        },
+        {
+          "calls": 9,
+          "first_seconds": 7.973941303999709
+        },
+        {
+          "calls": 9,
+          "first_seconds": 15.544506257999728
+        },
+        {
+          "calls": 9,
+          "first_seconds": 23.389256401999774
+        },
+        {
+          "calls": 9,
+          "first_seconds": 31.504255103000105
+        },
+        {
+          "calls": 9,
+          "first_seconds": 40.505409496000084
+        },
+        {
+          "calls": 9,
+          "first_seconds": 49.360804501000075
+        },
+        {
+          "calls": 9,
+          "first_seconds": 58.137192095000046
+        },
+        {
+          "calls": 9,
+          "first_seconds": 66.38420588300005
+        },
+        {
+          "calls": 9,
+          "first_seconds": 74.80827833300009
+        },
+        {
+          "calls": 9,
+          "first_seconds": 83.09115747799979
+        },
+        {
+          "calls": 9,
+          "first_seconds": 92.01229713800012
+        },
+        {
+          "calls": 9,
+          "first_seconds": 100.595661027
+        },
+        {
+          "calls": 9,
+          "first_seconds": 109.31146973399973
+        },
+        {
+          "calls": 9,
+          "first_seconds": 117.87331495499984
+        },
+        {
+          "calls": 9,
+          "first_seconds": 126.69517233299985
+        },
+        {
+          "calls": 9,
+          "first_seconds": 135.71990270900005
+        },
+        {
+          "calls": 9,
+          "first_seconds": 144.67013757099994
+        },
+        {
+          "calls": 9,
+          "first_seconds": 153.6692719980001
+        },
+        {
+          "calls": 9,
+          "first_seconds": 162.23831140499988
+        }
+      ],
+      "refused_cas": 180,
+      "passed_publications": 0
+    },
+    "arrow_one_shot_no_replay": {
+      "workspaces": [
+        {
+          "calls": 9,
+          "first_seconds": 0.5197474820001844
+        }
+      ],
+      "refused_cas": 9,
+      "passed_publications": 0
+    }
+  },
+  "cleanup": "passed"
+}
