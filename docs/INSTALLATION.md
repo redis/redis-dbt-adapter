@@ -12,8 +12,10 @@ native dbt v2 adapter has its own [engine build and setup guide](../v2/README.md
 - Python 3.14, with `venv` and `pip`.
 - macOS Apple Silicon, Linux x86-64, or Linux arm64 for the prebuilt native driver.
 - A Redis 8.x RAM database with Query Engine (Search) enabled, reachable from
-  this machine. Redis Flex is unsupported. See the driver's
+  this machine. See the driver's
   [server requirements and ACL permissions](https://github.com/redis/redis-adbc-driver/blob/main/docs/driver-reference.md#server-requirements).
+  Redis Flex works only through the driver's experimental Flex mode, with
+  limits; see [Redis Flex (experimental)](../v1/README.md#redis-flex-experimental).
 - A database user allowed to create, read, write, and drop the tables and indexes
   used by the dbt project. The configuration below uses TLS and separate
   username/password credentials.
