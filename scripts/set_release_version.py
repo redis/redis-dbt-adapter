@@ -28,6 +28,7 @@ DOCS = [
     ('README.md', rf'dbt-redis-adbc=={VERSION}', 'dbt-redis-adbc=={version}'),
     ('docs/INSTALLATION.md', rf'dbt-redis-adbc=={VERSION}', 'dbt-redis-adbc=={version}'),
     ('docs/INSTALLATION.md', rf'`redis_adbc: {VERSION}`', '`redis_adbc: {version}`'),
+    ('docs/INSTALLATION.md', rf'\*\*dbt-redis-adbc {VERSION}\*\*', '**dbt-redis-adbc {version}**'),
     ('v1/adapter/README.md', rf'dbt-redis-adbc=={VERSION}', 'dbt-redis-adbc=={version}'),
 ]
 
@@ -35,6 +36,9 @@ DRIVER_DOCS = [
     ('docs/INSTALLATION.md', rf'(?m)^DRIVER_VERSION=v{VERSION}$', 'DRIVER_VERSION={driver}'),
     ('docs/INSTALLATION.md', rf'redis-adbc-driver/releases/tag/v{VERSION}',
      'redis-adbc-driver/releases/tag/{driver}'),
+    # The guide's tested-combination sentence spells the driver without the v.
+    ('docs/INSTALLATION.md', rf'\*\*Redis ADBC driver {VERSION}\*\*',
+     '**Redis ADBC driver {driver_number}**'),
 ]
 
 
@@ -44,7 +48,7 @@ def set_version(version, driver=None, root=ROOT):
         raise ValueError(f'Expected a stable version such as 0.0.32, not {version!r}')
     if driver is not None and not re.fullmatch(rf'v{VERSION}', driver):
         raise ValueError(f'Expected a stable driver release such as v0.0.32, not {driver!r}')
-    values = {'version': version, 'driver': driver}
+    values = {'version': version, 'driver': driver, 'driver_number': driver and driver[1:]}
     contents = {}
 
     def apply(path, pattern, template, strict):

@@ -42,6 +42,7 @@ class SetReleaseVersionTests(unittest.TestCase):
         self.assertIn('`redis_adbc: 9.8.7`', guide)
         self.assertIn('\nDRIVER_VERSION=v9.8.7\n', guide)
         self.assertIn('redis-adbc-driver/releases/tag/v9.8.7', guide)
+        self.assertIn('**dbt-redis-adbc 9.8.7**, **Redis ADBC driver 9.8.7**', guide)
         for path in ('README.md', 'v1/adapter/README.md'):
             self.assertIn('dbt-redis-adbc==9.8.7', (self.root / path).read_text())
 
@@ -58,8 +59,12 @@ class SetReleaseVersionTests(unittest.TestCase):
     def test_driver_snippet_is_left_alone_without_a_driver(self):
         guide = (self.root / 'docs/INSTALLATION.md').read_text()
         driver_line = next(l for l in guide.splitlines() if l.startswith('DRIVER_VERSION='))
+        tested_driver = next(m for m in guide.split(', ') if m.startswith('**Redis ADBC driver '))
         self.run_quietly('9.8.7')
-        self.assertIn(driver_line, (self.root / 'docs/INSTALLATION.md').read_text())
+        guide = (self.root / 'docs/INSTALLATION.md').read_text()
+        self.assertIn(driver_line, guide)
+        self.assertIn(tested_driver, guide)
+        self.assertIn('**dbt-redis-adbc 9.8.7**', guide)
 
     def test_rerunning_changes_nothing(self):
         self.run_quietly('9.8.7', driver='v9.8.7')
