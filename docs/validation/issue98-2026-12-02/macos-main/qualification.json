@@ -1,0 +1,83 @@
+{
+  "status": "passed",
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "python": "3.14.10 (main, Oct 26 2026, 13:59:48) [Clang 23.1.3 ]",
+  "engine_commit": "118e906c9d180a204336e5772dd6c576797ad8e4",
+  "engine_tree": "6ed12b6f7201da74ddc40b29c03c6fdde761fdc9",
+  "engine_source_state": "merged-pinned",
+  "dbt_version": "dbt-oss 2.0.11",
+  "dbt_sha256": "fd83bc1cd52067de46aee6b4fb4888ef0b5b4acb58d2c047ad76c13535a7be9f",
+  "flight_client_sha256": "605e9672cff94b3baf1b7e36146ef2a8fee2d858e5b3ab794b8c1581ec28bdef",
+  "checks": {
+    "server-build": "passed",
+    "security": "passed",
+    "smoke": "passed",
+    "parity-python-csv": "passed",
+    "rust-protocol": "passed",
+    "refusal": "passed",
+    "session-cancellation": "passed",
+    "publication-proxy": "passed"
+  },
+  "cargo_lock_sha256": "4f889d7ba828d0eb7bcac2e6602e428ce8e6ecd6212bc7e3a4ac43aaf9059bd3",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "integration_commit": "b4baf562a298e32e9ac91311c40f3c4f73b8616d",
+  "runner_source_files": {
+    "v2/flight_cancellation.py": "6e178b2f768899def1e761b4e89193bd4decffacc250fc7584096833d2333cce",
+    "v2/flight_refusal.py": "69444150dc02aec6042521156a15ca4eb13b83bcca61b83897a67d02b149bf61",
+    "v2/flight_security.py": "545fe6dcbfd52d5947e69ec036782e85fa0d0278111bbc76a5888d3ea8c49af2",
+    "v2/parity.py": "100f404f4d237373e9082824d60b080f5bdac001fd9993c3b396ae270f637d1c",
+    "v2/publication_proxy.py": "038802d184e06f5061635868578b68f010a5d0ff2f1ca933a0e6fec6aa13f134",
+    "v2/qualify_flight.py": "69b210c86e2f89d9bdd7915325698449f4a1b752c977738e776d691677014daf",
+    "v2/runner.py": "eb3c47d045025ed8438462e2d7b744fa8b3e076d915d9ef7044e913fe3e24643",
+    "v2/smoke.py": "b71f12c3a6e25bef22cad0b871742b7fcdcde909dab2356093f9f379f0e48573",
+    "v2/taxi.py": "81ac2ad9033b113df9076e0157b13612688846b882c7e26d224bd5fc6dcf8b29",
+    "v2/verify_engine.py": "d9fe42490a42bfeccf1ed9eef802ff667b8bdd1ff7a70b90d3fbfcb492f5f94e",
+    "v2/flight_profiles.yml": "93b42bf360b8500d53bd6b19755dc3f3c4e2945d00abff424ecc9a784d744581",
+    "v2/upstream.json": "d2d2e09a61baa9803330eb9e842e00f721ba5c9882ad900fbb1fe98763f35169",
+    "scripts/build_flight_server.py": "e5cb3c6b23a891c1059117d9a8be9cd79c669b69b6e02181a6920a164e6e990d"
+  },
+  "backend": {
+    "redis_info": [
+      "redis_version:8.6.2",
+      "redis_mode:standalone"
+    ],
+    "image": "redislabs/redis:8.2.0-78.18",
+    "topology_verified": true,
+    "shards_count": 3,
+    "tls_mode": "enabled",
+    "query_performance_factor": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "memory_size": 1073741824
+  },
+  "adbc-driver-flightsql": "1.13.0",
+  "adbc-driver-manager": "1.13.0",
+  "pyarrow": "26.0.0",
+  "server": {
+    "flight_source_commit": "e4dcbd37322536f73ef923e0ab4b76a1abf3d4dc",
+    "redis_adbc_release": null,
+    "redis_adbc_requested_ref": "main",
+    "redis_adbc_commit": "94248c238295382ca781f509ea74c4cee4cf46d0",
+    "redis_adbc_go_module": "v0.0.0-20261202023215-94248c238295",
+    "go_version": "go version go1.27.4 darwin/arm64",
+    "binary_sha256": "851872017bcf08e9fd392cb984e2ad831f361ac3446788b110d049c59f21abf5"
+  },
+  "proxy_errors": [],
+  "logs": {
+    "cancellation.log": "6d8e71790d8b16568cf90031bffeebb3e3cf167cb06c6868d0d41487460af16b",
+    "parity-python-csv.log": "2efec306f92818c97b2661b7a842d7a5b3fd3e2fda91c3243d4a73d7460b1a59",
+    "refusal-cleanup.log": "717f149e22cc56e5d36a9e6227cb4b1559a9f31ee8c33f4452443df3645bf11a",
+    "refusal-native-bound-state.log": "8eb0cbd6405a09a7453e2b5adee5d1f24fab1526fbb63251f3d406d3e0decf7e",
+    "refusal-native-bound.log": "6e53f19b9ad4b145fa9454df0f2933620d70b29e5f0c2be04c530fc980e40467",
+    "refusal-native-prefix.log": "8e0526548da65e7d03c0a18e0beabf5192a3fa352b9ac7d91735fb0e03ad78a1",
+    "refusal-native-retry.log": "4fc6e49954d1f8ec70c690edfd2579f4c142ff1e90717b3be3914e087099cc4d",
+    "refusal-native-script.log": "f27125312a2eb9d8da05d31f52bcac9395cad6d7c4bd18c28918d48224263b01",
+    "refusal-setup.log": "1044bd4e8c953a3981e4d077958f134c1a915b90e600c2e822727fe4daf3dff0",
+    "rust-protocol.log": "edd22872f29449cd5deab75904929626437c5256f80b64b6fe7ac8dcf46b6789",
+    "security.log": "e57f40600ac0c4f1ba78b8220a69a72e156c63146b0556dfdbce39d7ef3b4e19",
+    "server-build.log": "142ade68ee6042075ca6d15dec49a87f379113acddbbda82e3d6e9a4ca6ecc44",
+    "server.log": "57b80fb68321f1de5fb164925093454b63773a02014b6d73834df86d8b4f1fad",
+    "smoke.log": "b37faa3b573074c0920620cbabccba3d499172ca3a65138dfbfeef5741b2c3d7"
+  }
+}
