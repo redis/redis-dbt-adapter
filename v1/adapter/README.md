@@ -149,11 +149,79 @@ See the [driver snapshot guide](https://github.com/redis/redis-adbc-driver/blob/
 [Issue #38 validation](../INDEXES_VALIDATION.md) records the tested revisions and
 actual native ADBC run results.
 
+## Driver table modes
+
+The driver has [three table modes](https://github.com/redis/redis-adbc-driver#how-tables-and-snapshots-work).
+Everything dbt builds is a **managed** table, the default. Live and unmanaged
+tables expose HASHes that your application owns, and can be dbt sources:
+
+| Mode | HASH owner | Index owner | Schema | What dbt can do with it |
+|---|---|---|---|---|
+| Managed | Driver | Driver | Any | Everything |
+| Live | Application | Driver | `redis_live` or a live schema | Read it in plain `SELECT`s only: data tests, singular tests and the ephemeral models they use, `dbt show`, `dbt docs generate` |
+| Unmanaged | Application | Application | `redis_foreign`, or the schema you adopt into | Use it as a source for any model or snapshot |
+
+Enable the modes in the profile's `driver_options`:
+
+```yaml
+      driver_options:
+        adbc.redis.live_tables: true
+        # The driver requires the mode before foreign_indexes is enabled.
+        adbc.redis.foreign_indexes_mode: unmanaged
+        adbc.redis.foreign_indexes: true
+```
+
+Then declare the tables as sources:
+
+```yaml
+sources:
+  - name: app
+    schema: redis_live
+    tables:
+      - name: users          # a registered live collection
+  - name: shop
+    schema: redis_foreign
+    tables:
+      - name: orders_idx     # the application's Search index, by its exact name
+```
+
+Register live collections with the driver's `redis-adbc live register` or SQL
+`CREATE TABLE` in `redis_live` ([live guide](https://github.com/redis/redis-adbc-driver/blob/main/docs/live-hash-tables.md)).
+With `foreign_indexes`, every application Search index on HASHes appears in
+`redis_foreign`. The driver registers these when a connection opens, so create
+the index before running dbt. `redis-adbc adopt -mode unmanaged` registers a
+collection under a table name and schema of your choice ([unmanaged guide](https://github.com/redis/redis-adbc-driver/blob/main/docs/unmanaged-tables.md)).
+
+Limitations:
+
+- **Models can't read live tables.** The driver refuses every managed write
+  that reads one, with `managed writes cannot access live tables`. That
+  includes `CREATE VIEW`, so view, table and incremental models and snapshots
+  over a live source all fail.
+- **Don't build models into a live schema.** The driver refuses views there.
+  A table builds once, but it keeps its `__dbt_tmp` key prefix after dbt
+  renames it, so the next build fails with `live prefix … already holds keys`.
+  Dropping a live table only unregisters it and leaves its HASHes in place.
+- **Reads are not point-in-time.** Live and unmanaged reads return the
+  application's current values, so a model or test can see changes made while
+  it runs. Managed targets are still published atomically.
+- **Search indexes writes asynchronously.** A build that starts right after an
+  application write may not see that row yet.
+- **Flight SQL:** set these options on the Flight server, not in the client
+  profile. This combination is untested.
+
+[test_driver_table_modes.py](tests/functional/test_driver_table_modes.py) covers
+live and foreign-index unmanaged sources. It passed with driver v0.0.32 on the
+three-shard Redis Software test cluster (`redislabs/redis:8.2.0-78.18`). Live
+tables need driver v0.0.30 or later. Native dbt v2 passes the same scalar
+`driver_options`, but hasn't been tested with these modes.
+
 ## Features and limitations
 
 - Tables, views, native SQL materialized views, ephemeral models, Arrow bulk-loaded seeds, and snapshots
 - SQL incremental models with `append`, `delete+insert`, `merge`, and `microbatch`
 - Model contracts, persisted relation and column descriptions, and Python table models
+- Live and unmanaged driver tables as sources; see [Driver table modes](#driver-table-modes)
 - No SQL transactions or rollback: statements autocommit, and interrupted writes
   may need cleanup or a rerun
 - Native SQL statements and in-memory Arrow tables retry a refused snapshot

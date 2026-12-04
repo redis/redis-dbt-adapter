@@ -1,0 +1,279 @@
+"""dbt sources over the driver's live and unmanaged HASH tables.
+
+The Redis ADBC driver has three table modes. dbt always builds managed tables,
+the default. Live tables (application-owned HASHes, driver-owned Search index)
+and unmanaged tables (application-owned HASHes and index) can be dbt sources
+once the profile's driver_options enable them. A minimal RESP client stands in
+for the application: it writes the HASHes, creates and drops the unmanaged
+index, and deletes the live table's keys, which the driver's DROP TABLE keeps.
+"""
+
+import os
+import socket
+import ssl
+import time
+from decimal import Decimal
+from urllib.parse import urlsplit
+
+import pytest
+
+from dbt.tests.util import run_dbt
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("REDIS_ADBC_TRANSPORT") == "flightsql",
+    reason="adbc.redis.* options are configured on the Flight server, not in client profiles",
+)
+
+TABLE_MODE_OPTIONS = {
+    "adbc.redis.live_tables": True,
+    # The driver requires the mode before foreign_indexes is enabled.
+    "adbc.redis.foreign_indexes_mode": "unmanaged",
+    "adbc.redis.foreign_indexes": True,
+}
+
+USERS = {"1": ("Ada", 37), "2": ("Grace", 38), "3": ("Linus", 29)}
+ORDERS = {"1": (1, "12.5", "paid"), "2": (2, "40", "paid"), "3": (1, "7.25", "refunded")}
+
+
+class Application:
+    """A RESP2 connection to the test database, as an application would hold."""
+
+    def __init__(self):
+        uri = urlsplit(os.environ["REDIS_URI"])
+        context = ssl.create_default_context(cafile=os.environ.get("REDIS_TLS_CA_FILE") or None)
+        self.sock = context.wrap_socket(
+            socket.create_connection((uri.hostname, uri.port), timeout=30),
+            server_hostname=uri.hostname,
+        )
+        self.stream = self.sock.makefile("rb")
+        self.call("AUTH", os.environ["REDIS_USERNAME"], os.environ["REDIS_PASSWORD"])
+
+    def call(self, *args):
+        parts = [str(arg).encode() for arg in args]
+        self.sock.sendall(b"*%d\r\n" % len(parts) + b"".join(
+            b"$%d\r\n%s\r\n" % (len(part), part) for part in parts))
+        return self.read()
+
+    def read(self):
+        line = self.stream.readline()
+        if not line:
+            raise ConnectionError("Redis closed the connection")
+        kind, value = line[:1], line[1:-2]
+        if kind == b"-":
+            raise RuntimeError(value.decode())
+        if kind == b"+":
+            return value.decode()
+        if kind == b":":
+            return int(value)
+        if kind == b"$":
+            if int(value) == -1:
+                return None
+            data = self.stream.read(int(value))
+            self.stream.read(2)
+            return data.decode()
+        if kind == b"*":
+            return [self.read() for _ in range(int(value))]
+        raise RuntimeError("unexpected Redis reply")
+
+    def close(self):
+        self.stream.close()
+        self.sock.close()
+
+
+def wait_for(check, description, seconds=60):
+    """Search indexes HASH writes asynchronously."""
+    deadline = time.monotonic() + seconds
+    while not check():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out waiting for {description}")
+        time.sleep(0.2)
+
+
+SOURCES = """
+sources:
+  - name: live
+    schema: redis_live
+    tables:
+      - name: users
+        identifier: {live_table}
+        columns:
+          - name: __key
+            data_tests: [unique, not_null]
+          - name: name
+            data_tests: [not_null]
+  - name: unmanaged
+    schema: redis_foreign
+    tables:
+      - name: orders
+        identifier: {foreign_index}
+        columns:
+          - name: user_id
+            data_tests: [not_null]
+          - name: status
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: [paid, refunded]
+"""
+
+MODELS = {
+    # Live sources: only plain SELECTs (tests, ephemeral models feeding them).
+    "live_adults.sql": """
+{{ config(materialized='ephemeral') }}
+select name, age from {{ source('live', 'users') }} where age >= 30
+""",
+    # Managed writes, including CREATE VIEW, can't read live tables.
+    "live_users_table.sql": """
+{{ config(materialized='table', tags=['reads_live']) }}
+select name, age from {{ source('live', 'users') }}
+""",
+    "live_users_view.sql": """
+{{ config(materialized='view', tags=['reads_live']) }}
+select name, age from {{ source('live', 'users') }}
+""",
+    # Unmanaged sources: every materialization.
+    "orders.sql": """
+{{ config(materialized='view') }}
+select __key as order_key, user_id, amount, status from {{ source('unmanaged', 'orders') }}
+""",
+    "paid_totals.sql": """
+{{ config(materialized='table') }}
+select user_id, sum(amount) as total_amount, count(*) as order_count
+from {{ source('unmanaged', 'orders') }}
+where status = 'paid'
+group by user_id
+""",
+    "order_totals.sql": """
+{{ config(materialized='incremental', unique_key='user_id', incremental_strategy='merge') }}
+select user_id, sum(amount) as total_amount from {{ source('unmanaged', 'orders') }} group by user_id
+""",
+}
+
+SNAPSHOTS = """
+snapshots:
+  - name: orders_snapshot
+    relation: ref('orders')
+    config:
+      unique_key: order_key
+      strategy: check
+      check_cols: [status]
+"""
+
+LIVE_TEST = """
+select * from {{ ref('live_adults') }} where age < 30
+"""
+
+
+class TestDriverTableModeSources:
+    @pytest.fixture(scope="class")
+    def names(self, unique_schema):
+        return {
+            "live_table": f"{unique_schema}_users",
+            "live_prefix": f"{unique_schema}:users:",
+            "foreign_index": f"{unique_schema}_orders",
+            "foreign_prefix": f"{unique_schema}:orders:",
+        }
+
+    @pytest.fixture(scope="class")
+    def application(self, names):
+        """Application-owned unmanaged data. The driver registers foreign
+        indexes when a connection opens, so this runs before dbt connects."""
+        app = Application()
+        prefix, index = names["foreign_prefix"], names["foreign_index"]
+        try:
+            for key, (user_id, amount, status) in ORDERS.items():
+                app.call("HSET", prefix + key, "user_id", user_id, "amount", amount, "status", status)
+            app.call("FT.CREATE", index, "ON", "HASH", "PREFIX", 1, prefix, "SCHEMA",
+                     "user_id", "NUMERIC", "amount", "NUMERIC", "status", "TAG")
+            wait_for(lambda: app.call("FT.SEARCH", index, "*", "LIMIT", 0, 0)[0] == len(ORDERS),
+                     "the unmanaged index's initial scan")
+            yield app
+        finally:
+            try:
+                app.call("FT.DROPINDEX", index)
+            except RuntimeError:  # already dropped by the registrations fixture
+                pass
+            for key in ("1", "2", "3", "4"):
+                app.call("DEL", prefix + key, names["live_prefix"] + key)
+            app.close()
+
+    @pytest.fixture(scope="class")
+    def dbt_profile_target(self, dbt_profile_target, application):
+        options = dict(dbt_profile_target.get("driver_options") or {}, **TABLE_MODE_OPTIONS)
+        return dict(dbt_profile_target, driver_options=options)
+
+    @pytest.fixture(scope="class")
+    def models(self, names):
+        return {"sources.yml": SOURCES.format(**names), **MODELS}
+
+    @pytest.fixture(scope="class")
+    def snapshots(self):
+        return {"orders_snapshot.yml": SNAPSHOTS}
+
+    @pytest.fixture(scope="class")
+    def tests(self):
+        return {"live_adults_are_30_plus.sql": LIVE_TEST}
+
+    @pytest.fixture(scope="class", autouse=True)
+    def registrations(self, project, application, names):
+        """Creates a live table whose HASHes the application writes, and removes
+        both registrations afterwards. DROP TABLE keeps the source HASHes and
+        index; the application fixture deletes them."""
+        table, prefix = f'redis_live."{names["live_table"]}"', names["live_prefix"]
+        project.run_sql(f"create table {table} (name text, age bigint) with (prefix = '{prefix}')")
+        try:
+            for key, (name, age) in USERS.items():
+                application.call("HSET", prefix + key, "name", name, "age", age)
+            self.wait_for_count(project, table, len(USERS))
+            yield
+        finally:
+            try:
+                project.run_sql(f"drop table if exists {table}")
+            finally:
+                # Drop the index first: each new connection re-registers every
+                # foreign index that still exists.
+                application.call("FT.DROPINDEX", names["foreign_index"])
+                project.run_sql(f'drop table if exists redis_foreign."{names["foreign_index"]}"')
+
+    @staticmethod
+    def wait_for_count(project, relation, expected):
+        wait_for(lambda: project.run_sql(f"select count(*) from {relation}", fetch="one")[0] == expected,
+                 f"{expected} rows in {relation}")
+
+    def test_sources_feed_tests_and_unmanaged_models(self, project, application, names):
+        results = run_dbt(["build", "--exclude", "tag:reads_live"])
+        assert {r.node.name for r in results} >= {
+            "live_adults_are_30_plus", "orders", "paid_totals", "order_totals", "orders_snapshot"}
+        assert len([r for r in results if r.node.resource_type == "test"]) == 6
+
+        schema = project.test_schema
+        assert project.run_sql(
+            f"select user_id, total_amount, order_count from {schema}.paid_totals order by user_id",
+            fetch="all") == [(1, Decimal("12.50"), 1), (2, Decimal("40.00"), 1)]
+
+        # The application changes its data; the next build reads it in place.
+        orders, users = names["foreign_prefix"], names["live_prefix"]
+        application.call("HSET", orders + "3", "status", "paid")
+        application.call("HSET", orders + "4", "user_id", 2, "amount", "10", "status", "paid")
+        application.call("HSET", users + "4", "name", "Edsger", "age", 72)
+        self.wait_for_count(project, f'redis_foreign."{names["foreign_index"]}"', 4)
+        self.wait_for_count(project, f'redis_live."{names["live_table"]}"', 4)
+
+        run_dbt(["build", "--exclude", "tag:reads_live"])
+        assert project.run_sql(
+            f"select user_id, total_amount, order_count from {schema}.paid_totals order by user_id",
+            fetch="all") == [(1, Decimal("19.75"), 2), (2, Decimal("50.00"), 2)]
+        assert project.run_sql(
+            f"select user_id, total_amount from {schema}.order_totals order by user_id",
+            fetch="all") == [(1, Decimal("19.75")), (2, Decimal("50.00"))]
+        assert project.run_sql(
+            f"select status, dbt_valid_to is null from {schema}.orders_snapshot "
+            f"where order_key = '{orders}3' order by status",
+            fetch="all") == [("paid", True), ("refunded", False)]
+
+    def test_managed_models_cannot_read_live_tables(self, project):
+        results = run_dbt(["run", "--select", "tag:reads_live"], expect_pass=False)
+        assert sorted(r.node.name for r in results) == ["live_users_table", "live_users_view"]
+        for result in results:
+            assert result.status == "error"
+            assert "managed writes cannot access live tables" in result.message
