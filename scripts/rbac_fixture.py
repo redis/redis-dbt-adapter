@@ -10,8 +10,10 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import ssl
 import subprocess
+import sys
 import tarfile
 import tempfile
 import urllib.request
@@ -24,6 +26,28 @@ class PrivateConfig(dict):
         return '<private fixture settings>'
 
 ROOT = Path(__file__).resolve().parents[1]
+# gh's errors for a missing release or asset, as v1/scripts/download_driver.sh
+# matches them.
+MISSING_ASSET = ('release not found', 'no assets match', 'no assets to download')
+
+
+def build_cli(version, target):
+    """Builds the driver CLI from the release's tag, in the checkout that
+    v1/scripts/build_driver.sh uses for the driver."""
+    source = ROOT / 'v1' / 'build' / 'redis-adbc-driver'
+    if (source / '.git').exists():
+        subprocess.run(['git', '-C', str(source), 'fetch', '--tags', '--quiet', 'origin'], check=True)
+    else:
+        repo = os.environ.get('DRIVER_REPO', 'https://github.com/redis/redis-adbc-driver.git')
+        subprocess.run(['git', 'clone', '--quiet', repo, str(source)], check=True)
+    subprocess.run(['git', '-C', str(source), 'checkout', '--quiet', version], check=True)
+    # -B: a CLI built from another checkout can be newer than these sources.
+    subprocess.run(['make', '-B', '-C', str(source / 'go'), 'adbc-cli', 'VERSION=' + version],
+                   check=True, stdout=subprocess.DEVNULL)
+    target.parent.mkdir(exist_ok=True)
+    shutil.copyfile(source / 'go' / 'build' / 'redis-adbc', target)
+    target.chmod(0o755)
+    return str(target)
 
 
 def driver_cli():
@@ -39,9 +63,18 @@ def driver_cli():
     arch = {'arm64': 'arm64', 'aarch64': 'arm64', 'x86_64': 'amd64'}[platform.machine()]
     name = f'redis-adbc-{version}-{system}-{arch}.tar.gz'
     with tempfile.TemporaryDirectory() as directory:
-        subprocess.run(['gh', 'release', 'download', version, '--repo', 'redis/redis-adbc-driver',
-                        '--pattern', name, '--pattern', name + '.sha256', '--dir', directory], check=True,
-                       stdout=subprocess.DEVNULL)
+        download = subprocess.run(['gh', 'release', 'download', version, '--repo', 'redis/redis-adbc-driver',
+                                   '--pattern', name, '--pattern', name + '.sha256', '--dir', directory],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        if download.returncode != 0:
+            # The driver uploads a release's assets after publishing it, so
+            # a new latest release has none for a while.
+            if any(message in download.stderr for message in MISSING_ASSET):
+                print(f'No prebuilt {name} in redis/redis-adbc-driver; building it from source instead.',
+                      file=sys.stderr)
+                return build_cli(version, target)
+            sys.stderr.write(download.stderr)
+            download.check_returncode()
         archive = Path(directory) / name
         expected = (Path(directory) / (name + '.sha256')).read_text().split()[0]
         if hashlib.sha256(archive.read_bytes()).hexdigest() != expected:
