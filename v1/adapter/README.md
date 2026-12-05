@@ -158,7 +158,7 @@ tables expose HASHes that your application owns, and can be dbt sources:
 | Mode | HASH owner | Index owner | Schema | What dbt can do with it |
 |---|---|---|---|---|
 | Managed | Driver | Driver | Any | Everything |
-| Live | Application | Driver | `redis_live` or a live schema | Read it in plain `SELECT`s only: data tests, singular tests and the ephemeral models they use, `dbt show`, `dbt docs generate` |
+| Live | Application | Driver | `redis_live` or a live schema | Use it as a source for any model or snapshot (driver v0.0.33 or later) |
 | Unmanaged | Application | Application | `redis_foreign`, or the schema you adopt into | Use it as a source for any model or snapshot |
 
 Enable the modes in the profile's `driver_options`:
@@ -194,27 +194,30 @@ collection under a table name and schema of your choice ([unmanaged guide](https
 
 Limitations:
 
-- **Models can't read live tables.** The driver refuses every managed write
-  that reads one, with `managed writes cannot access live tables`. That
-  includes `CREATE VIEW`, so view, table and incremental models and snapshots
-  over a live source all fail.
+- **Driver v0.0.32 and earlier** refuse every managed write that reads a live
+  table, including `CREATE VIEW`, with `managed writes cannot access live tables`.
+  With them, only plain `SELECT`s, such as tests and `dbt show`, can read a live
+  source.
 - **Don't build models into a live schema.** The driver refuses views there.
-  A table builds once, but it keeps its `__dbt_tmp` key prefix after dbt
-  renames it, so the next build fails with `live prefix … already holds keys`.
-  Dropping a live table only unregisters it and leaves its HASHes in place.
+  From v0.0.33 a table rebuilds, but dbt drops the previous copy with
+  `DROP TABLE`, which only unregisters a live table. Every rebuild leaves the old
+  rows' HASHes in Redis.
 - **Reads are not point-in-time.** Live and unmanaged reads return the
   application's current values, so a model or test can see changes made while
-  it runs. Managed targets are still published atomically.
+  it runs. A view over a live table reads the live rows at each query. Managed
+  targets are still published atomically.
 - **Search indexes writes asynchronously.** A build that starts right after an
   application write may not see that row yet.
 - **Flight SQL:** set these options on the Flight server, not in the client
   profile. This combination is untested.
 
-[test_driver_table_modes.py](tests/functional/test_driver_table_modes.py) covers
-live and foreign-index unmanaged sources. It passed with driver v0.0.32 on the
+[test_driver_table_modes.py](tests/functional/test_driver_table_modes.py) builds
+a view, a table, a merge incremental model and a snapshot over a live source and
+over a foreign-index unmanaged source. It passed with driver v0.0.33 on the
 three-shard Redis Software test cluster (`redislabs/redis:8.2.0-78.18`). Live
-tables need driver v0.0.30 or later. Native dbt v2 passes the same scalar
-`driver_options`, but hasn't been tested with these modes.
+tables need driver v0.0.30 or later, and models over them v0.0.33 or later.
+Native dbt v2 passes the same scalar `driver_options`, but hasn't been tested
+with these modes.
 
 ## Features and limitations
 
