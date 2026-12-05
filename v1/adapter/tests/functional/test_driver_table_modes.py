@@ -186,29 +186,17 @@ class TestDriverTableModeSources:
 
     @pytest.fixture(scope="class")
     def application(self, names):
-        """Application-owned unmanaged data. The driver registers foreign
-        indexes when a connection opens, so this runs before dbt connects."""
+        """The application's connection. It deletes the HASHes it wrote."""
         app = Application()
-        prefix, index = names["foreign_prefix"], names["foreign_index"]
         try:
-            for key, (user_id, amount, status) in ORDERS.items():
-                app.call("HSET", prefix + key, "user_id", user_id, "amount", amount, "status", status)
-            app.call("FT.CREATE", index, "ON", "HASH", "PREFIX", 1, prefix, "SCHEMA",
-                     "user_id", "NUMERIC", "amount", "NUMERIC", "status", "TAG")
-            wait_for(lambda: app.call("FT.SEARCH", index, "*", "LIMIT", 0, 0)[0] == len(ORDERS),
-                     "the unmanaged index's initial scan")
             yield app
         finally:
-            try:
-                app.call("FT.DROPINDEX", index)
-            except RuntimeError:  # already dropped by the registrations fixture
-                pass
             for key in ("1", "2", "3", "4"):
-                app.call("DEL", prefix + key, names["live_prefix"] + key)
+                app.call("DEL", names["foreign_prefix"] + key, names["live_prefix"] + key)
             app.close()
 
     @pytest.fixture(scope="class")
-    def dbt_profile_target(self, dbt_profile_target, application):
+    def dbt_profile_target(self, dbt_profile_target):
         options = dict(dbt_profile_target.get("driver_options") or {}, **TABLE_MODE_OPTIONS)
         return dict(dbt_profile_target, driver_options=options)
 
@@ -226,24 +214,42 @@ class TestDriverTableModeSources:
 
     @pytest.fixture(scope="class", autouse=True)
     def registrations(self, project, application, names):
-        """Creates a live table whose HASHes the application writes, and removes
-        both registrations afterwards. DROP TABLE keeps the source HASHes and
-        index; the application fixture deletes them."""
-        table, prefix = f'redis_live."{names["live_table"]}"', names["live_prefix"]
-        project.run_sql(f"create table {table} (name text, age bigint) with (prefix = '{prefix}')")
+        """The application writes its data, then both tables are registered.
+
+        The application writes only after the project's setup has connected.
+        The first driver connection to a fresh database creates the driver's
+        catalog, and a connection without these options refuses to create it
+        once the database holds keys or Search indexes, so writing earlier
+        would fail other tests that connect in parallel. Every connection opened
+        after FT.CREATE registers the unmanaged index. DROP TABLE keeps the
+        source HASHes; the application fixture deletes them.
+        """
+        orders, index = names["foreign_prefix"], names["foreign_index"]
+        users, live = names["live_prefix"], f'redis_live."{names["live_table"]}"'
         try:
+            for key, (user_id, amount, status) in ORDERS.items():
+                application.call("HSET", orders + key, "user_id", user_id, "amount", amount, "status", status)
+            application.call("FT.CREATE", index, "ON", "HASH", "PREFIX", 1, orders, "SCHEMA",
+                             "user_id", "NUMERIC", "amount", "NUMERIC", "status", "TAG")
+            wait_for(lambda: application.call("FT.SEARCH", index, "*", "LIMIT", 0, 0)[0] == len(ORDERS),
+                     "the unmanaged index's initial scan")
+            project.run_sql(f"create table {live} (name text, age bigint) with (prefix = '{users}')")
             for key, (name, age) in USERS.items():
-                application.call("HSET", prefix + key, "name", name, "age", age)
-            self.wait_for_value(project, f"select count(*) from {table}", len(USERS))
+                application.call("HSET", users + key, "name", name, "age", age)
+            self.wait_for_value(project, f"select count(*) from {live}", len(USERS))
+            self.wait_for_value(project, f'select count(*) from redis_foreign."{index}"', len(ORDERS))
             yield
         finally:
             try:
-                project.run_sql(f"drop table if exists {table}")
+                project.run_sql(f"drop table if exists {live}")
             finally:
                 # Drop the index first: each new connection re-registers every
                 # foreign index that still exists.
-                application.call("FT.DROPINDEX", names["foreign_index"])
-                project.run_sql(f'drop table if exists redis_foreign."{names["foreign_index"]}"')
+                try:
+                    application.call("FT.DROPINDEX", index)
+                except RuntimeError:  # FT.CREATE didn't run
+                    pass
+                project.run_sql(f'drop table if exists redis_foreign."{index}"')
 
     @staticmethod
     def wait_for_value(project, sql, expected):
