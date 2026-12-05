@@ -2,10 +2,11 @@
 
 The Redis ADBC driver has three table modes. dbt always builds managed tables,
 the default. Live tables (application-owned HASHes, driver-owned Search index)
-and unmanaged tables (application-owned HASHes and index) can be dbt sources
-once the profile's driver_options enable them. A minimal RESP client stands in
-for the application: it writes the HASHes, creates and drops the unmanaged
-index, and deletes the live table's keys, which the driver's DROP TABLE keeps.
+and unmanaged tables (application-owned HASHes and index) can be sources for
+any model or snapshot once the profile's driver_options enable them. Models over
+live tables need driver v0.0.33 or later. A minimal RESP client stands in for the
+application: it writes the HASHes, creates and drops the unmanaged index, and
+deletes the live table's keys, which the driver's DROP TABLE keeps.
 """
 
 import os
@@ -117,18 +118,21 @@ sources:
 """
 
 MODELS = {
-    # Live sources: only plain SELECTs (tests, ephemeral models feeding them).
+    # Live sources: every materialization.
     "live_adults.sql": """
 {{ config(materialized='ephemeral') }}
 select name, age from {{ source('live', 'users') }} where age >= 30
 """,
-    # Managed writes, including CREATE VIEW, can't read live tables.
     "live_users_table.sql": """
-{{ config(materialized='table', tags=['reads_live']) }}
+{{ config(materialized='table') }}
 select name, age from {{ source('live', 'users') }}
 """,
     "live_users_view.sql": """
-{{ config(materialized='view', tags=['reads_live']) }}
+{{ config(materialized='view') }}
+select name, age from {{ source('live', 'users') }}
+""",
+    "live_users_incremental.sql": """
+{{ config(materialized='incremental', unique_key='name', incremental_strategy='merge') }}
 select name, age from {{ source('live', 'users') }}
 """,
     # Unmanaged sources: every materialization.
@@ -157,6 +161,12 @@ snapshots:
       unique_key: order_key
       strategy: check
       check_cols: [status]
+  - name: live_users_snapshot
+    relation: source('live', 'users')
+    config:
+      unique_key: name
+      strategy: check
+      check_cols: [age]
 """
 
 LIVE_TEST = """
@@ -224,7 +234,7 @@ class TestDriverTableModeSources:
         try:
             for key, (name, age) in USERS.items():
                 application.call("HSET", prefix + key, "name", name, "age", age)
-            self.wait_for_count(project, table, len(USERS))
+            self.wait_for_value(project, f"select count(*) from {table}", len(USERS))
             yield
         finally:
             try:
@@ -236,30 +246,47 @@ class TestDriverTableModeSources:
                 project.run_sql(f'drop table if exists redis_foreign."{names["foreign_index"]}"')
 
     @staticmethod
-    def wait_for_count(project, relation, expected):
-        wait_for(lambda: project.run_sql(f"select count(*) from {relation}", fetch="one")[0] == expected,
-                 f"{expected} rows in {relation}")
+    def wait_for_value(project, sql, expected):
+        wait_for(lambda: project.run_sql(sql, fetch="one")[0] == expected, f"{sql} = {expected!r}")
 
-    def test_sources_feed_tests_and_unmanaged_models(self, project, application, names):
-        results = run_dbt(["build", "--exclude", "tag:reads_live"])
+    def test_sources_feed_every_materialization(self, project, application, names):
+        results = run_dbt(["build"])
         assert {r.node.name for r in results} >= {
-            "live_adults_are_30_plus", "orders", "paid_totals", "order_totals", "orders_snapshot"}
+            "live_adults_are_30_plus", "live_users_table", "live_users_view", "live_users_incremental",
+            "live_users_snapshot", "orders", "paid_totals", "order_totals", "orders_snapshot"}
         assert len([r for r in results if r.node.resource_type == "test"]) == 6
 
         schema = project.test_schema
+        users_sql = "select name, age from {} order by name"
+        initial_users = [("Ada", 37), ("Grace", 38), ("Linus", 29)]
+        assert project.run_sql(users_sql.format(f"{schema}.live_users_table"), fetch="all") == initial_users
         assert project.run_sql(
             f"select user_id, total_amount, order_count from {schema}.paid_totals order by user_id",
             fetch="all") == [(1, Decimal("12.50"), 1), (2, Decimal("40.00"), 1)]
 
-        # The application changes its data; the next build reads it in place.
+        # The application changes its data in place.
         orders, users = names["foreign_prefix"], names["live_prefix"]
+        live, foreign = f'redis_live."{names["live_table"]}"', f'redis_foreign."{names["foreign_index"]}"'
         application.call("HSET", orders + "3", "status", "paid")
         application.call("HSET", orders + "4", "user_id", 2, "amount", "10", "status", "paid")
+        application.call("HSET", users + "2", "age", 39)
         application.call("HSET", users + "4", "name", "Edsger", "age", 72)
-        self.wait_for_count(project, f'redis_foreign."{names["foreign_index"]}"', 4)
-        self.wait_for_count(project, f'redis_live."{names["live_table"]}"', 4)
+        self.wait_for_value(project, f"select count(*) from {foreign}", 4)
+        self.wait_for_value(project, f"select count(*) from {live}", 4)
+        self.wait_for_value(project, f"select age from {live} where name = 'Grace'", 39)
 
-        run_dbt(["build", "--exclude", "tag:reads_live"])
+        # A view reads the live rows at each query; a table keeps its copy until rebuilt.
+        current_users = [("Ada", 37), ("Edsger", 72), ("Grace", 39), ("Linus", 29)]
+        assert project.run_sql(users_sql.format(f"{schema}.live_users_view"), fetch="all") == current_users
+        assert project.run_sql(users_sql.format(f"{schema}.live_users_table"), fetch="all") == initial_users
+
+        run_dbt(["build"])
+        for model in ("live_users_table", "live_users_incremental"):
+            assert project.run_sql(users_sql.format(f"{schema}.{model}"), fetch="all") == current_users
+        assert project.run_sql(
+            f"select age, dbt_valid_to is null from {schema}.live_users_snapshot "
+            "where name = 'Grace' order by age",
+            fetch="all") == [(38, False), (39, True)]
         assert project.run_sql(
             f"select user_id, total_amount, order_count from {schema}.paid_totals order by user_id",
             fetch="all") == [(1, Decimal("19.75"), 2), (2, Decimal("50.00"), 2)]
@@ -270,10 +297,3 @@ class TestDriverTableModeSources:
             f"select status, dbt_valid_to is null from {schema}.orders_snapshot "
             f"where order_key = '{orders}3' order by status",
             fetch="all") == [("paid", True), ("refunded", False)]
-
-    def test_managed_models_cannot_read_live_tables(self, project):
-        results = run_dbt(["run", "--select", "tag:reads_live"], expect_pass=False)
-        assert sorted(r.node.name for r in results) == ["live_users_table", "live_users_view"]
-        for result in results:
-            assert result.status == "error"
-            assert "managed writes cannot access live tables" in result.message
