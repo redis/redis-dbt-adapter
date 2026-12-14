@@ -5,6 +5,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shlex
 import socket
@@ -18,14 +19,54 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / '.redis-enterprise'
-CONTAINER = 'redis-dbt-enterprise'
 IMAGE = 'redislabs/redis:8.2.0-78.18'
 LABEL = 'redis-dbt-adapter.enterprise-fixture'
-DB_PORT, API_PORT = 16380, 19444
+
+
+def fixture_config(environ):
+    container = environ.get('REDIS_DBT_FIXTURE_CONTAINER', 'redis-dbt-enterprise')
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]*', container):
+        raise ValueError('REDIS_DBT_FIXTURE_CONTAINER must be a valid Docker container name')
+    ports = []
+    for variable, default in [('REDIS_DBT_FIXTURE_DB_PORT', '16380'),
+                              ('REDIS_DBT_FIXTURE_API_PORT', '19444')]:
+        value = environ.get(variable, default)
+        if not re.fullmatch(r'[0-9]+', value) or not 1 <= int(value) <= 65535:
+            raise ValueError(variable + ' must be an integer from 1 to 65535')
+        ports.append(int(value))
+    if ports[0] == ports[1]:
+        raise ValueError('REDIS_DBT_FIXTURE_DB_PORT and REDIS_DBT_FIXTURE_API_PORT must differ')
+    return container, *ports
+
+
+CONTAINER, DB_PORT, API_PORT = fixture_config(os.environ)
 
 
 def command(*args, **kwargs):
     return subprocess.check_output(args, text=True, **kwargs).strip()
+
+
+def ensure_container():
+    existing = subprocess.run(['docker', 'inspect', CONTAINER], capture_output=True, text=True)
+    if existing.returncode == 0:
+        container = json.loads(existing.stdout)[0]
+        if (container['Config'].get('Labels') or {}).get(LABEL) != str(ROOT):
+            raise RuntimeError(
+                'Container name belongs to another environment. Choose a separate '
+                'REDIS_DBT_FIXTURE_CONTAINER, REDIS_DBT_FIXTURE_DB_PORT and '
+                'REDIS_DBT_FIXTURE_API_PORT for this checkout.')
+        bindings = container['HostConfig'].get('PortBindings') or {}
+        for internal, host in [('12000/tcp', DB_PORT), ('9443/tcp', API_PORT)]:
+            if bindings.get(internal) != [{'HostIp': '127.0.0.1', 'HostPort': str(host)}]:
+                raise RuntimeError(
+                    'Owned container ports differ from REDIS_DBT_FIXTURE_DB_PORT or '
+                    'REDIS_DBT_FIXTURE_API_PORT. Restore the settings used to create it '
+                    'or reset the fixture using scripts/README.md#resetting-the-fixture.')
+        command('docker', 'start', CONTAINER)
+    else:
+        command('docker', 'run', '-d', '--name', CONTAINER, '--label', LABEL + '=' + str(ROOT),
+                '--cap-add', 'SYS_RESOURCE', '-p', f'127.0.0.1:{DB_PORT}:12000',
+                '-p', f'127.0.0.1:{API_PORT}:9443', IMAGE)
 
 
 class APIError(RuntimeError):
@@ -242,16 +283,7 @@ def up(github_env=False):
             'password': secrets.token_urlsafe(32)}))
     credentials = json.loads(credential_file.read_text())
     certificates()
-    existing = subprocess.run(['docker', 'inspect', CONTAINER], capture_output=True, text=True)
-    if existing.returncode == 0:
-        container = json.loads(existing.stdout)[0]
-        if container['Config'].get('Labels', {}).get(LABEL) != str(ROOT):
-            raise RuntimeError('Container name belongs to another environment')
-        command('docker', 'start', CONTAINER)
-    else:
-        command('docker', 'run', '-d', '--name', CONTAINER, '--label', LABEL + '=' + str(ROOT),
-                '--cap-add', 'SYS_RESOURCE', '-p', f'127.0.0.1:{DB_PORT}:12000',
-                '-p', f'127.0.0.1:{API_PORT}:9443', IMAGE)
+    ensure_container()
     print('Waiting for dedicated Enterprise cluster...', flush=True)
     # Only the owned, loopback bootstrap endpoint uses its initial self-signed cert.
     verified = (STATE / 'verified-api').exists()

@@ -22,8 +22,26 @@ Only localhost ports are published:
 
 | Purpose | Endpoint |
 | --- | --- |
-| Database, TLS only | `rediss://localhost:16380/0` |
-| Enterprise management API | `https://localhost:19444/v1` |
+| Database, TLS only | `rediss://localhost:${REDIS_DBT_FIXTURE_DB_PORT:-16380}/0` |
+| Enterprise management API | `https://localhost:${REDIS_DBT_FIXTURE_API_PORT:-19444}/v1` |
+
+The defaults are container `redis-dbt-enterprise`, database port `16380` and
+management API port `19444`. To run another checkout on the same Docker daemon,
+choose a distinct container name and two unused host ports in that checkout:
+
+```sh
+export REDIS_DBT_FIXTURE_CONTAINER=redis-dbt-enterprise-second
+export REDIS_DBT_FIXTURE_DB_PORT=26380
+export REDIS_DBT_FIXTURE_API_PORT=29444
+python3 scripts/redis_enterprise.py up
+source .redis-enterprise/env.sh
+```
+
+Keep these variables set for subsequent `up` and `verify` commands, and set them
+again in a new shell. The generated `REDIS_URI` uses the configured database
+port; credentials and certificates stay in each checkout's `.redis-enterprise/`.
+The internal container ports remain unchanged. Reusing an owned container with
+different host ports is refused; restore its original settings or reset it.
 
 The setup creates a named database user with a randomly generated password
 and a separate randomly generated administrator password. The database user
@@ -53,7 +71,7 @@ containers are left alone.
 To stop the fixture:
 
 ```sh
-docker stop redis-dbt-enterprise
+docker stop "${REDIS_DBT_FIXTURE_CONTAINER:-redis-dbt-enterprise}"
 ```
 
 Run `up` again to reuse the fixture if its cluster state and certificate survive.
@@ -66,8 +84,16 @@ Temporary connection failures while services start still retry normally.
 ## Resetting the fixture
 
 To reset a stale fixture, including expired certificates, first remove its owned
-container (`docker rm -f redis-dbt-enterprise`), then remove `.redis-enterprise/`
-and rerun `up`. This deletes the fixture's test data and generated credentials.
+container, then remove `.redis-enterprise/` and rerun `up` with the desired
+fixture settings:
+
+```sh
+docker rm -f "${REDIS_DBT_FIXTURE_CONTAINER:-redis-dbt-enterprise}"
+rm -rf .redis-enterprise/
+python3 scripts/redis_enterprise.py up
+```
+
+This deletes the fixture's test data and generated credentials.
 
 CI provisions the same Enterprise fixture separately on every integration
 runner, including each matrix entry. `up --github-env` masks the generated

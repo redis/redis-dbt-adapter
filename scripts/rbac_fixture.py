@@ -96,8 +96,10 @@ def management():
         user, password = os.environ['REDIS_RBAC_API_USERNAME'], os.environ['REDIS_RBAC_API_PASSWORD']
         ca = os.environ['REDIS_RBAC_API_CA_FILE']
     else:
+        from redis_enterprise import fixture_config
+        _, _, api_port = fixture_config(os.environ)
         credentials = json.loads((state / 'credentials.json').read_text())
-        api, user, password, ca = ('https://localhost:19444', credentials['admin_user'],
+        api, user, password, ca = (f'https://localhost:{api_port}', credentials['admin_user'],
                                    credentials['admin_password'], str(state / 'ca.crt'))
     if not api.startswith('https://'):
         raise ValueError('RBAC fixture requires verified management TLS')

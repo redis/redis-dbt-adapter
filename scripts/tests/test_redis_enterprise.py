@@ -1,13 +1,125 @@
-"""Enterprise startup retries must recover without hiding permanent API errors."""
+"""Enterprise fixtures isolate configuration and recover from transient startup errors."""
+import json
+import os
 from pathlib import Path
+import runpy
 import ssl
 import sys
+import tempfile
 import urllib.error
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import redis_enterprise as fixture
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_defaults_and_environment_overrides(self):
+        self.assertEqual(fixture.fixture_config({}), ('redis-dbt-enterprise', 16380, 19444))
+        env = {'REDIS_DBT_FIXTURE_CONTAINER': 'redis-dbt-second',
+               'REDIS_DBT_FIXTURE_DB_PORT': '26380',
+               'REDIS_DBT_FIXTURE_API_PORT': '29444'}
+        with patch.dict(os.environ, env, clear=True):
+            loaded = runpy.run_path(fixture.__file__)
+        self.assertEqual((loaded['CONTAINER'], loaded['DB_PORT'], loaded['API_PORT']),
+                         ('redis-dbt-second', 26380, 29444))
+
+    def test_invalid_settings_fail_before_startup(self):
+        for variable, values in [
+            ('REDIS_DBT_FIXTURE_CONTAINER', ['', '-invalid', 'name/child', 'name\n']),
+            ('REDIS_DBT_FIXTURE_DB_PORT', ['', '0', '-1', '65536', 'text']),
+            ('REDIS_DBT_FIXTURE_API_PORT', ['', '0', '-1', '65536', 'text']),
+        ]:
+            for value in values:
+                with self.subTest(variable=variable, value=value):
+                    with self.assertRaisesRegex(ValueError, variable):
+                        fixture.fixture_config({variable: value})
+        with self.assertRaisesRegex(ValueError, 'must differ'):
+            fixture.fixture_config({'REDIS_DBT_FIXTURE_DB_PORT': '19444'})
+
+
+class ConfiguredFixtureTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = patch.multiple(fixture, CONTAINER='redis-dbt-second',
+                                       DB_PORT=26380, API_PORT=29444)
+        self.settings.start()
+        self.addCleanup(self.settings.stop)
+        self.container = {
+            'Config': {'Labels': {fixture.LABEL: str(fixture.ROOT)}},
+            'HostConfig': {'PortBindings': {
+                '12000/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '26380'}],
+                '9443/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '29444'}],
+            }},
+        }
+
+    def test_create_and_restart_use_selected_name_and_loopback_ports(self):
+        with patch.object(fixture.subprocess, 'run', return_value=Mock(returncode=1)) as inspect, \
+             patch.object(fixture, 'command') as command:
+            fixture.ensure_container()
+        inspect.assert_called_once_with(['docker', 'inspect', 'redis-dbt-second'],
+                                        capture_output=True, text=True)
+        command.assert_called_once_with(
+            'docker', 'run', '-d', '--name', 'redis-dbt-second',
+            '--label', fixture.LABEL + '=' + str(fixture.ROOT), '--cap-add', 'SYS_RESOURCE',
+            '-p', '127.0.0.1:26380:12000', '-p', '127.0.0.1:29444:9443', fixture.IMAGE)
+        with patch.object(fixture.subprocess, 'run', return_value=Mock(
+                returncode=0, stdout=json.dumps([self.container]))), \
+             patch.object(fixture, 'command') as command:
+            fixture.ensure_container()
+        command.assert_called_once_with('docker', 'start', 'redis-dbt-second')
+
+    def test_foreign_container_is_refused_even_with_matching_ports(self):
+        for labels in ({fixture.LABEL: '/another/checkout'}, {}, None):
+            self.container['Config']['Labels'] = labels
+            with self.subTest(labels=labels), \
+                 patch.object(fixture.subprocess, 'run', return_value=Mock(
+                     returncode=0, stdout=json.dumps([self.container]))), \
+                 patch.object(fixture, 'command') as command:
+                with self.assertRaisesRegex(RuntimeError, 'REDIS_DBT_FIXTURE_CONTAINER'):
+                    fixture.ensure_container()
+                command.assert_not_called()
+
+    def test_changed_ports_or_non_loopback_bindings_are_refused(self):
+        bindings = self.container['HostConfig']['PortBindings']
+        for internal in ('12000/tcp', '9443/tcp'):
+            original = bindings[internal]
+            for replacement in ([], [{'HostIp': '127.0.0.1', 'HostPort': '12345'}],
+                                 [{'HostIp': '0.0.0.0', 'HostPort': original[0]['HostPort']}]):
+                bindings[internal] = replacement
+                with self.subTest(internal=internal, replacement=replacement), \
+                     patch.object(fixture.subprocess, 'run', return_value=Mock(
+                         returncode=0, stdout=json.dumps([self.container]))), \
+                     patch.object(fixture, 'command') as command:
+                    with self.assertRaisesRegex(RuntimeError, 'Owned container ports differ'):
+                        fixture.ensure_container()
+                    command.assert_not_called()
+            bindings[internal] = original
+
+    def test_clients_use_selected_host_ports(self):
+        with patch.object(fixture.ssl, 'create_default_context'), \
+             patch.object(fixture.urllib.request, 'urlopen') as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = b'{}'
+            fixture.API({'admin_user': 'test', 'admin_password': 'test'}).call('GET', 'cluster')
+        self.assertEqual(urlopen.call_args.args[0].full_url, 'https://localhost:29444/v1/cluster')
+        with patch.object(fixture.socket, 'create_connection') as connect:
+            client = fixture.Redis(tls=False)
+            client.close()
+        connect.assert_called_once_with(('127.0.0.1', 26380), timeout=5)
+
+    def test_generated_environment_uses_selected_database_port(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(fixture, 'STATE', Path(directory)), \
+             patch.object(fixture.os, 'umask'), \
+             patch.object(fixture, 'certificates'), \
+             patch.object(fixture, 'ensure_container'), \
+             patch.object(fixture, 'API'), \
+             patch.object(fixture, 'wait', return_value={'uid': 1}), \
+             patch.object(fixture, 'verify'), \
+             patch('builtins.print'):
+            fixture.up()
+            environment = (Path(directory) / 'env.sh').read_text()
+        self.assertIn('export REDIS_URI=rediss://localhost:26380/0\n', environment)
 
 
 class StartupTests(unittest.TestCase):

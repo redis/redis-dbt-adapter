@@ -1,4 +1,5 @@
-"""The driver CLI download must survive a release whose assets aren't uploaded yet."""
+"""RBAC setup follows the local management endpoint and handles missing CLI assets."""
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -8,6 +9,34 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import rbac_fixture as fixture
+
+
+class ManagementTests(unittest.TestCase):
+    def test_local_management_uses_configured_api_port(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / '.redis-enterprise'
+            state.mkdir()
+            (state / 'credentials.json').write_text(json.dumps(
+                {'admin_user': 'test', 'admin_password': 'test'}))
+            for env, expected in [({}, '19444'), ({'REDIS_DBT_FIXTURE_API_PORT': '29444'}, '29444')]:
+                with self.subTest(env=env), patch.object(fixture, 'ROOT', root), \
+                     patch.dict(fixture.os.environ, env, clear=True), \
+                     patch.object(fixture.ssl, 'create_default_context') as context:
+                    _, config = fixture.management()
+                self.assertEqual(config['api_url'], 'https://localhost:' + expected)
+                context.assert_called_once_with(cafile=str(state / 'ca.crt'))
+
+    def test_explicit_management_settings_override_local_fixture(self):
+        env = {'REDIS_DBT_FIXTURE_API_PORT': '29444',
+               'REDIS_RBAC_API_URL': 'https://example.test:9443/',
+               'REDIS_RBAC_API_USERNAME': 'test', 'REDIS_RBAC_API_PASSWORD': 'test',
+               'REDIS_RBAC_API_CA_FILE': '/test/ca.crt'}
+        with patch.dict(fixture.os.environ, env, clear=True), \
+             patch.object(fixture.ssl, 'create_default_context') as context:
+            _, config = fixture.management()
+        self.assertEqual(config['api_url'], 'https://example.test:9443')
+        context.assert_called_once_with(cafile='/test/ca.crt')
 
 
 class DriverCLITests(unittest.TestCase):
