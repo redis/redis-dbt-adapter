@@ -41,14 +41,16 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          # The latest Redis driver requires Go 1.27.4, newer than the pinned Flight module.
-          go-version: "1.27.4"
+          # Follow stable Go as the latest Redis driver raises its minimum.
+          go-version: stable
           cache-dependency-path: flight/go.sum
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           python-version: "3.14"
       - name: Build Flight and record the resolved Redis driver
         env:
+          # setup-go defaults to local; allow a driver-required toolchain upgrade.
+          GOTOOLCHAIN: auto
           GH_TOKEN: ${{ github.token }}
           DRIVER_REF: ${{ inputs.driver_ref }}
         run: python3 scripts/build_flight_server.py --source flight --output "$RUNNER_TEMP/dbt-flight-server" --driver-ref "$DRIVER_REF"
