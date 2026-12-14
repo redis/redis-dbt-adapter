@@ -142,7 +142,11 @@ RUST_LOG=trace python v2/qualify_flight.py \
 invocation. Omit it for a separate latest-stable-release run. Both build a fresh
 server from immutable committed Flight source; neither reuses an old server
 binary. Requires Git, GitHub CLI access, Go, make, Rust, OpenSSL and the engine's
-native build tools. Backend evidence is a sanitized JSON record of independent
+native build tools. Use the current stable Go release and `GOTOOLCHAIN=auto`
+when building Flight so Go can satisfy the resolved driver's minimum toolchain
+version (Go 1.27.5 for Redis ADBC v0.0.37). The Flight workflows use the same
+policy; the build receipt records the actual Go version and driver revision.
+Backend evidence is a sanitized JSON record of independent
 topology/TLS/auth checks and Redis/version information; without it the receipt
 does not establish the backend's deployment identity.
 
