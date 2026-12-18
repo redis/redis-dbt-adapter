@@ -127,7 +127,9 @@ jobs:
         working-directory: engine
         env:
           REDIS_ADBC_DRIVER: ${{ github.workspace }}/v1/driver/libadbc_driver_redis.so
-        run: cargo test -p dbt-adapter-engine --test redis_adbc -- --ignored
+        run: |
+          git apply "$GITHUB_WORKSPACE/v2/patches/native-audit-managed-schemas.patch"
+          cargo test -p dbt-adapter-engine --test redis_adbc -- --ignored
 
       - name: Run native feature parity
         env:

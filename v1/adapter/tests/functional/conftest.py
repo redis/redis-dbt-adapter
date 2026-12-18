@@ -41,8 +41,12 @@ def dbt_profile_target():
         username = os.environ.get("FLIGHT_SQL_USERNAME", "")
         password = os.environ.get("FLIGHT_SQL_PASSWORD", "")
     else:
-        options = {"adbc.redis.tls_ca_file": os.environ["REDIS_TLS_CA_FILE"]} \
-            if os.environ.get("REDIS_TLS_CA_FILE") else {}
+        options = {
+            "adbc.redis.schema_ownership": "managed",
+            "adbc.redis.live_tables": False,
+        }
+        if os.environ.get("REDIS_TLS_CA_FILE"):
+            options["adbc.redis.tls_ca_file"] = os.environ["REDIS_TLS_CA_FILE"]
         uri = os.environ["REDIS_URI"]
         username = os.environ["REDIS_USERNAME"]
         password = os.environ["REDIS_PASSWORD"]

@@ -66,7 +66,12 @@ jobs:
           export FLIGHT_LISTEN=127.0.0.1:18841 FLIGHT_AUTH=redis-acl
           export FLIGHT_TLS_CERT="$PWD/.redis-enterprise/server.crt"
           export FLIGHT_TLS_KEY="$PWD/.redis-enterprise/server.key"
-          "$RUNNER_TEMP/dbt-flight-server" --adbc-option "adbc.redis.tls_ca_file=$REDIS_TLS_CA_FILE" > "$RUNNER_TEMP/dbt-flight-server.log" 2>&1 &
+          "$RUNNER_TEMP/dbt-flight-server" \
+            --adbc-option "adbc.redis.tls_ca_file=$REDIS_TLS_CA_FILE" \
+            --adbc-option adbc.redis.schema_ownership=managed \
+            --adbc-option adbc.redis.live_tables=false \
+            --adbc-option adbc.redis.default_schema=redis_managed \
+            > "$RUNNER_TEMP/dbt-flight-server.log" 2>&1 &
           python3 - <<'PY'
           import os, socket, time
           for attempt in range(100):

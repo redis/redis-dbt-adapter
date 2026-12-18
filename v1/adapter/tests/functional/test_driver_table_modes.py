@@ -1,7 +1,7 @@
 """dbt sources over the driver's live and unmanaged HASH tables.
 
-The Redis ADBC driver has three table modes. dbt always builds managed tables,
-the default. Live tables (application-owned HASHes, driver-owned Search index)
+The test profile builds dbt models in managed schemas. Live tables
+(application-owned HASHes, driver-owned Search index)
 and unmanaged tables (application-owned HASHes and index) can be sources for
 any model or snapshot once the profile's driver_options enable them. Models over
 live tables need driver v0.0.33 or later. A minimal RESP client stands in for the
@@ -30,6 +30,7 @@ TABLE_MODE_OPTIONS = {
     # The driver requires the mode before foreign_indexes is enabled.
     "adbc.redis.foreign_indexes_mode": "unmanaged",
     "adbc.redis.foreign_indexes": True,
+    "adbc.redis.foreign_indexes_discovery": "reference",
 }
 
 USERS = {"1": ("Ada", 37), "2": ("Grace", 38), "3": ("Linus", 29)}
@@ -220,19 +221,26 @@ class TestDriverTableModeSources:
         The first driver connection to a fresh database creates the driver's
         catalog, and a connection without these options refuses to create it
         once the database holds keys or Search indexes, so writing earlier
-        would fail other tests that connect in parallel. Every connection opened
-        after FT.CREATE registers the unmanaged index. DROP TABLE keeps the
-        source HASHes; the application fixture deletes them.
+        would fail other tests that connect in parallel. The driver registers
+        the unmanaged index when first queried. DROP TABLE keeps the source
+        HASHes; the application fixture deletes them.
         """
         orders, index = names["foreign_prefix"], names["foreign_index"]
         users, live = names["live_prefix"], f'redis_live."{names["live_table"]}"'
+
+        def index_ready():
+            reply = application.call("FT.INFO", index)
+            info = dict(zip(reply[::2], reply[1::2]))
+            assert int(info["hash_indexing_failures"]) == 0, info["Index Errors"]
+            return (int(info["indexing"]) == 0 and float(info["percent_indexed"]) >= 1
+                    and int(info["num_docs"]) == len(ORDERS))
+
         try:
             for key, (user_id, amount, status) in ORDERS.items():
                 application.call("HSET", orders + key, "user_id", user_id, "amount", amount, "status", status)
             application.call("FT.CREATE", index, "ON", "HASH", "PREFIX", 1, orders, "SCHEMA",
                              "user_id", "NUMERIC", "amount", "NUMERIC", "status", "TAG")
-            wait_for(lambda: application.call("FT.SEARCH", index, "*", "LIMIT", 0, 0)[0] == len(ORDERS),
-                     "the unmanaged index's initial scan")
+            wait_for(index_ready, "the unmanaged index's initial scan")
             project.run_sql(f"create table {live} (name text, age bigint) with (prefix = '{users}')")
             for key, (name, age) in USERS.items():
                 application.call("HSET", users + key, "name", name, "age", age)
@@ -243,13 +251,13 @@ class TestDriverTableModeSources:
             try:
                 project.run_sql(f"drop table if exists {live}")
             finally:
-                # Drop the index first: each new connection re-registers every
-                # foreign index that still exists.
                 try:
-                    application.call("FT.DROPINDEX", index)
-                except RuntimeError:  # FT.CREATE didn't run
-                    pass
-                project.run_sql(f'drop table if exists redis_foreign."{index}"')
+                    project.run_sql(f'drop table if exists redis_foreign."{index}"')
+                finally:
+                    try:
+                        application.call("FT.DROPINDEX", index)
+                    except RuntimeError:  # FT.CREATE didn't run
+                        pass
 
     @staticmethod
     def wait_for_value(project, sql, expected):

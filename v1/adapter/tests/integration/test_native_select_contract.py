@@ -47,6 +47,8 @@ def setup_project(path, config):
       database: redis
       threads: 1
       driver_options:
+        adbc.redis.schema_ownership: managed
+        adbc.redis.live_tables: false
         adbc.redis.tls_ca_file: "{{ env_var('REDIS_TLS_CA_FILE') }}"
         adbc.redis.rbac: "{{ env_var('DBT_ENV_SECRET_REDIS_RBAC') }}"
 '''.replace('SCHEMA', schema))

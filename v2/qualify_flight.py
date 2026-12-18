@@ -108,6 +108,9 @@ def qualify(args):
                 "--auth", "redis-acl", "--tls-cert", str(args.tls_cert.resolve()),
                 "--tls-key", str(args.tls_key.resolve()), "--sessions=true",
                 "--adbc-option", "adbc.redis.tls_ca_file=" + env["REDIS_TLS_CA_FILE"],
+                "--adbc-option", "adbc.redis.schema_ownership=managed",
+                "--adbc-option", "adbc.redis.live_tables=false",
+                "--adbc-option", "adbc.redis.default_schema=redis_managed",
             ], env=env, stdout=server_log, stderr=subprocess.STDOUT)
             for _ in range(100):
                 if server.poll() is not None:

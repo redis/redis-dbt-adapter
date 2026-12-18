@@ -118,7 +118,16 @@ resolved evidence with the validation result; do not substitute an older driver
 pin for the latest-release build policy.
 
 Run the server on loopback using `--auth redis-acl`, `--tls-cert`, `--tls-key`,
-and `--adbc-option adbc.redis.tls_ca_file="$REDIS_TLS_CA_FILE"`. Its `REDIS_URI`
+and `--adbc-option adbc.redis.tls_ca_file="$REDIS_TLS_CA_FILE"`. For dbt
+materializations, also pass these server options:
+
+```sh
+--adbc-option adbc.redis.schema_ownership=managed \
+--adbc-option adbc.redis.live_tables=false \
+--adbc-option adbc.redis.default_schema=redis_managed
+```
+
+The server's `REDIS_URI`
 must point to the verified Enterprise fixture above. Use a certificate valid
 for the Flight hostname and trust its CA on the client. Sessions must be enabled.
 

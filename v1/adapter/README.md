@@ -25,7 +25,7 @@ python -m pip install dbt-redis-adbc==0.0.37
 The Python package does not include the native Redis ADBC driver. Download and
 extract the shared library for your platform from the
 [driver releases](https://github.com/redis/redis-adbc-driver/releases).
-The example project uses the latest stable driver release (v0.0.27 at validation). Prebuilt libraries are available for
+The example project resolves the latest stable driver release. Prebuilt libraries are available for
 macOS Apple Silicon, Linux x86-64, and Linux arm64.
 
 Set `REDIS_ADBC_DRIVER` to the library's absolute path. See the driver's
@@ -48,6 +48,8 @@ redis_project:
       username: "{{ env_var('REDIS_USERNAME', '') }}"
       password: "{{ env_var('REDIS_PASSWORD', '') }}"
       driver_options:
+        adbc.redis.schema_ownership: managed
+        adbc.redis.live_tables: false
         adbc.redis.tls_ca_file: "{{ env_var('REDIS_TLS_CA_FILE', '') }}"
       database: redis
       schema: analytics
@@ -152,19 +154,22 @@ actual native ADBC run results.
 ## Driver table modes
 
 The driver has [three table modes](https://github.com/redis/redis-adbc-driver#how-tables-and-snapshots-work).
-Everything dbt builds is a **managed** table, the default. Live and unmanaged
-tables expose HASHes that your application owns, and can be dbt sources:
+The profile above creates **managed** schemas for dbt models, seeds, and
+snapshots. Drivers starting with v0.0.38 default to live schemas. Live and
+unmanaged tables expose application-owned HASHes and can serve as dbt sources.
 
 | Mode | HASH owner | Index owner | Schema | What dbt can do with it |
 |---|---|---|---|---|
-| Managed | Driver | Driver | Any | Everything |
+| Managed | Driver | Driver | Managed schemas | Everything |
 | Live | Application | Driver | `redis_live` or a live schema | Use it as a source for any model or snapshot (driver v0.0.33 or later) |
 | Unmanaged | Application | Application | `redis_foreign`, or the schema you adopt into | Use it as a source for any model or snapshot |
 
-Enable the modes in the profile's `driver_options`:
+Keep managed ownership for dbt-created schemas and enable live and unmanaged
+sources in the profile’s `driver_options`.
 
 ```yaml
       driver_options:
+        adbc.redis.schema_ownership: managed
         adbc.redis.live_tables: true
         # The driver requires the mode before foreign_indexes is enabled.
         adbc.redis.foreign_indexes_mode: unmanaged
