@@ -63,6 +63,8 @@ to PyPI** selected. The workflow still builds and tests the tagged wheel and
 source archive. It attaches both distributions and `SHA256SUMS` to the GitHub
 release and includes the wheel's installation URL in the release notes. The
 PyPI installation guides keep their existing version pins.
+Version `v0.0.38` is reserved for GitHub Releases. The publication workflow
+excludes its tag from push triggers and skips its PyPI job on manual runs.
 
 Versions `0.1.0` through `0.3.2` predate this scheme and would sort above the
 driver-matched `0.0.x` releases. They are yanked on PyPI, and their GitHub tags

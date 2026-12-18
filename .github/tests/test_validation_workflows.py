@@ -56,8 +56,10 @@ class ValidationWorkflows(unittest.TestCase):
     def test_publication_gate_requires_validation_and_preserves_pypi_opt_out(self):
         publication = workflow('publish')
         self.assertEqual(publication['on']['workflow_dispatch']['inputs']['github_only']['default'], 'false')
+        self.assertEqual(publication['on']['push']['tags'], ['v*', '!v0.0.38'])
         jobs = publication['jobs']
-        self.assertEqual(jobs['publish']['if'], "github.event_name == 'push' || (inputs.publish && !inputs.github_only)")
+        self.assertEqual(jobs['publish']['if'], "needs.build.outputs.tag != 'v0.0.38' "
+                         "&& (github.event_name == 'push' || (inputs.publish && !inputs.github_only))")
         finalize = jobs['finalize']
         self.assertEqual(finalize['needs'], ['build', 'validate', 'publish'])
         condition = ' '.join(finalize['if'].split())
