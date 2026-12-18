@@ -1,7 +1,7 @@
 """dbt sources over the driver's live and unmanaged HASH tables.
 
-The Redis ADBC driver has three table modes. dbt always builds managed tables,
-the default. Live tables (application-owned HASHes, driver-owned Search index)
+The test profile builds dbt models in managed schemas. Live tables
+(application-owned HASHes, driver-owned Search index)
 and unmanaged tables (application-owned HASHes and index) can be sources for
 any model or snapshot once the profile's driver_options enable them. Models over
 live tables need driver v0.0.33 or later. A minimal RESP client stands in for the

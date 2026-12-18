@@ -110,6 +110,9 @@ server and driver requirements. The fork accepts `driver`, `uri`, `username`,
 The parity implementation additionally accepts `aggregate_pushdown`,
 `rename_rekey`, `read_timeout`, `write_timeout`, and scalar `driver_options`.
 Reserved connection options cannot be overridden through `driver_options`.
+The native fixtures select managed schema ownership and disable live tables.
+When serving dbt over Flight SQL, set these options on the
+[Flight server](../scripts/README.md#flight-sql-qualification).
 
 The runner checks the executable's major version, then parses using
 `type: redis_adbc`. It fails on an unregistered adapter rather than substituting

@@ -34,6 +34,8 @@ def test_incremental_select_grant_and_revoke(tmp_path):
         '      uri: "{{ env_var(\'REDIS_URI\') }}"\n'
         f'      database: redis\n      schema: {schema}\n      threads: 1\n'
         '      driver_options:\n'
+        '        adbc.redis.schema_ownership: managed\n'
+        '        adbc.redis.live_tables: false\n'
         '        adbc.redis.rbac: "{{ env_var(\'DBT_ENV_SECRET_REDIS_RBAC\') }}"\n'
     )
     model = tmp_path / "models" / "allowed.sql"

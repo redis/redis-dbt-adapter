@@ -11,6 +11,8 @@ nyc_taxi:
       # dbt debug or the logs. Both are required.
       username: "{{ env_var('REDIS_USERNAME') }}"
       driver_options:
+        adbc.redis.schema_ownership: managed
+        adbc.redis.live_tables: false
         adbc.redis.tls_ca_file: "{{ env_var('REDIS_TLS_CA_FILE', '') }}"
       password: "{{ env_var('REDIS_PASSWORD') }}"
       # The session time zone, e.g. America/New_York. Empty means UTC.
