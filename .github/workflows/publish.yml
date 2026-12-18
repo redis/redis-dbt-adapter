@@ -10,7 +10,11 @@ on:
         required: true
         type: string
       publish:
-        description: Publish to PyPI and finalize GitHub release after tests pass
+        description: Publish the release after tests pass
+        type: boolean
+        default: false
+      github_only:
+        description: Publish the tested packages to GitHub without uploading to PyPI
         type: boolean
         default: false
       driver_version:
@@ -95,7 +99,7 @@ jobs:
   publish:
     name: Publish tested distributions
     needs: [build, validate]
-    if: github.event_name == 'push' || inputs.publish
+    if: github.event_name == 'push' || (inputs.publish && !inputs.github_only)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -118,8 +122,13 @@ jobs:
           skip-existing: true
 
   finalize:
-    name: Verify PyPI and finalize GitHub release
+    name: Finalize GitHub release
     needs: [build, validate, publish]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.validate.result == 'success' &&
+        (needs.publish.result == 'success' ||
+          (github.event_name == 'workflow_dispatch' && inputs.publish && inputs.github_only &&
+            needs.publish.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -139,6 +148,7 @@ jobs:
           name: release-distributions
           path: dist/
       - name: Verify the exact distributions are on PyPI
+        if: needs.publish.result == 'success'
         run: python3 scripts/verify_release.py "$RELEASE_TAG" dist --pypi
       - name: Publish GitHub release with the same artifacts
         run: |

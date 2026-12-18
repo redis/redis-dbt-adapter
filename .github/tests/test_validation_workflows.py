@@ -53,6 +53,28 @@ class ValidationWorkflows(unittest.TestCase):
             self.assertIn("github.event_name == 'schedule'", step['if'])
             self.assertIn('inputs.taxi', step['if'])
 
+    def test_publication_gate_requires_validation_and_preserves_pypi_opt_out(self):
+        publication = workflow('publish')
+        self.assertEqual(publication['on']['workflow_dispatch']['inputs']['github_only']['default'], 'false')
+        jobs = publication['jobs']
+        self.assertEqual(jobs['publish']['if'], "github.event_name == 'push' || (inputs.publish && !inputs.github_only)")
+        finalize = jobs['finalize']
+        self.assertEqual(finalize['needs'], ['build', 'validate', 'publish'])
+        condition = ' '.join(finalize['if'].split())
+        self.assertIn("!cancelled() && needs.build.result == 'success' && needs.validate.result == 'success'", condition)
+        self.assertIn("needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' "
+                      "&& inputs.publish && inputs.github_only && needs.publish.result == 'skipped')", condition)
+        verification = next(step for step in finalize['steps'] if '--pypi' in step.get('run', ''))
+        self.assertEqual(verification['if'], "needs.publish.result == 'success'")
+
+    def test_driver_release_passes_the_publication_destination(self):
+        release = workflow('driver-release')
+        self.assertEqual(release['on']['workflow_dispatch']['inputs']['github_only']['default'], 'false')
+        job = release['jobs']['release']
+        self.assertEqual(job['env']['GITHUB_ONLY'], '${{ inputs.github_only || false }}')
+        dispatch = next(step for step in job['steps'] if step.get('id') == 'publish')
+        self.assertIn('-f github_only="$GITHUB_ONLY"', dispatch['run'])
+
     def test_explicit_driver_wins_over_configured_policy_and_latest_lane(self):
         steps = workflow('v2-native')['jobs']['redis-native']['steps']
         script = next(step['run'] for step in steps if step.get('id') == 'sources')

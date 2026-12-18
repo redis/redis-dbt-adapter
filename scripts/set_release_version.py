@@ -42,7 +42,7 @@ DRIVER_DOCS = [
 ]
 
 
-def set_version(version, driver=None, root=ROOT):
+def set_version(version, driver=None, root=ROOT, *, skip_install_docs=False):
     """Rewrite the version-bearing files under root; return the changed paths."""
     if not re.fullmatch(VERSION, version):
         raise ValueError(f'Expected a stable version such as 0.0.32, not {version!r}')
@@ -71,8 +71,9 @@ def set_version(version, driver=None, root=ROOT):
 
     for path, pattern, template in PACKAGE:
         apply(path, pattern, template, strict=True)
-    for path, pattern, template in DOCS + (DRIVER_DOCS if driver else []):
-        apply(path, pattern, template, strict=False)
+    if not skip_install_docs:
+        for path, pattern, template in DOCS + (DRIVER_DOCS if driver else []):
+            apply(path, pattern, template, strict=False)
 
     changed = []
     for path, text in contents.items():
@@ -87,10 +88,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('version', help='Adapter version, such as 0.0.32')
     parser.add_argument('--driver', help='Tested Redis ADBC driver release, such as v0.0.32')
+    parser.add_argument('--skip-install-docs', action='store_true',
+                        help='Keep the existing PyPI installation instructions for GitHub-only releases')
     parser.add_argument('--root', type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        changed = set_version(args.version, args.driver, args.root)
+        changed = set_version(args.version, args.driver, args.root, skip_install_docs=args.skip_install_docs)
     except ValueError as error:
         parser.exit(1, f'error: {error}\n')
     for path in changed:
