@@ -57,6 +57,13 @@ To test or release a specific driver release, open **Actions → Driver release
 → Run workflow** and enter its tag. Clear **Release if the tests pass** to run
 the tests only. Runs from branches other than `main` never release.
 
+For a GitHub-only release, run **Driver release** on `main` with **Release if
+the tests pass** and **Publish the tested packages to GitHub without uploading
+to PyPI** selected. The workflow still builds and tests the tagged wheel and
+source archive. It attaches both distributions and `SHA256SUMS` to the GitHub
+release and includes the wheel's installation URL in the release notes. The
+PyPI installation guides keep their existing version pins.
+
 Versions `0.1.0` through `0.3.2` predate this scheme and would sort above the
 driver-matched `0.0.x` releases. They are yanked on PyPI, and their GitHub tags
 and releases are deleted, so pip installs the newest driver-matched release. An
@@ -78,17 +85,17 @@ The nightly workflow normally does this. To release by hand:
    publish to PyPI, verify published hashes, and finalize the GitHub release.
 4. Review the generated GitHub release notes and add user-facing details as needed.
 
-Do not build or attach release packages manually. The GitHub release is finalized
-only after PyPI publication and verification succeeds. The native dbt v2 engine
-fork has a separate distribution process; this workflow releases the Python v1
-adapter.
+Use the workflow to build and attach release packages. Standard releases verify
+the uploaded PyPI files before finalizing the GitHub release. GitHub-only
+releases finalize after the tagged distribution tests pass. The native dbt v2
+engine fork has a separate distribution process.
 
 ## Validate without publishing
 
 Open **Actions → Publish to PyPI → Run workflow**, choose the workflow branch,
-and enter an existing tag. Leave **Publish to PyPI and finalize GitHub release**
+and enter an existing tag. Leave **Publish the release after tests pass**
 unselected (the default). This runs the actual build and wheel integration tests
-and retains artifacts, while skipping both publishing jobs. For example, use
+and retains artifacts for inspection. For example, use
 `v0.2.0` to validate pipeline changes without altering that existing release.
 
 To publish an existing, unpublished tag, run the same workflow with publication

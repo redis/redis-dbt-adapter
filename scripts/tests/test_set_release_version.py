@@ -56,6 +56,14 @@ class SetReleaseVersionTests(unittest.TestCase):
         self.assertEqual(after[changed[0] - 1:changed[0] + 1],
                          ['name = "dbt-redis-adbc"', 'version = "9.8.7"'])
 
+    def test_github_only_release_keeps_pypi_installation_guides(self):
+        changed, warnings = self.run_quietly('9.8.7', driver='v9.8.7', skip_install_docs=True)
+        self.assertEqual(warnings, '')
+        self.assertEqual(set(changed), {path for path, _, _ in set_release_version.PACKAGE})
+        verify_release.verify_source('v9.8.7', self.root / 'v1/adapter')
+        for path, _, _ in set_release_version.DOCS:
+            self.assertEqual((self.root / path).read_text(), (REPO / path).read_text())
+
     def test_driver_snippet_is_left_alone_without_a_driver(self):
         guide = (self.root / 'docs/INSTALLATION.md').read_text()
         driver_line = next(l for l in guide.splitlines() if l.startswith('DRIVER_VERSION='))

@@ -19,6 +19,10 @@ on:
         description: Release if the tests pass (only when run from main)
         type: boolean
         default: true
+      github_only:
+        description: Publish the tested packages to GitHub without uploading to PyPI
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -128,6 +132,7 @@ jobs:
       DRIVER_VERSION: ${{ needs.check.outputs.driver_version }}
       VERSION: ${{ needs.check.outputs.version }}
       SOURCE_SHA: ${{ needs.check.outputs.source_sha }}
+      GITHUB_ONLY: ${{ inputs.github_only || false }}
       ISSUE_TITLE: Redis ADBC driver ${{ needs.check.outputs.driver_version }} fails release validation
     steps:
       - uses: actions/checkout@v7
@@ -142,7 +147,11 @@ jobs:
         id: tag
         run: |
           set -euo pipefail
-          python3 scripts/set_release_version.py "$VERSION" --driver "$DRIVER_VERSION"
+          args=()
+          if [ "$GITHUB_ONLY" = true ]; then
+            args+=(--skip-install-docs)
+          fi
+          python3 scripts/set_release_version.py "$VERSION" --driver "$DRIVER_VERSION" "${args[@]}"
           (cd v1 && uv lock --check)
           python3 scripts/verify_release.py "$DRIVER_VERSION" --source v1/adapter
 
@@ -167,7 +176,7 @@ jobs:
 
       # Pushes with the workflow token start no workflows, so publish.yml is
       # dispatched on the tag, as a tag push would run it.
-      - name: Start Publish to PyPI
+      - name: Start release publication
         id: publish
         if: steps.tag.outputs.pushed == 'true'
         env:
@@ -177,7 +186,8 @@ jobs:
           # Retry briefly in case the new tag is not visible to dispatch yet.
           for attempt in 1 2 3; do
             gh workflow run publish.yml --ref "$DRIVER_VERSION" \
-              -f tag="$DRIVER_VERSION" -f publish=true -f driver_version="$DRIVER_VERSION" && break
+              -f tag="$DRIVER_VERSION" -f publish=true -f github_only="$GITHUB_ONLY" \
+              -f driver_version="$DRIVER_VERSION" && break
             [ "$attempt" = 3 ] && exit 1
             sleep 10
           done
@@ -188,7 +198,7 @@ jobs:
             sleep 10
           done
           if [ -z "$run_id" ]; then
-            echo "::error::The dispatched Publish to PyPI run for $DRIVER_VERSION did not appear"
+            echo "::error::The dispatched publication run for $DRIVER_VERSION did not appear"
             exit 1
           fi
           url="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id"
@@ -196,7 +206,7 @@ jobs:
           echo "run_url=$url" >> "$GITHUB_OUTPUT"
           echo "Publishing in $url" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Wait for Publish to PyPI
+      - name: Wait for release publication
         if: steps.tag.outputs.pushed == 'true'
         env:
           RUN_ID: ${{ steps.publish.outputs.run_id }}
@@ -211,7 +221,11 @@ jobs:
             echo "Tested with [Redis ADBC driver $DRIVER_VERSION](https://github.com/$DRIVER_REPO/releases/tag/$DRIVER_VERSION)."
             echo
             echo '```sh'
-            echo "python -m pip install dbt-redis-adbc==$VERSION"
+            if [ "$GITHUB_ONLY" = true ]; then
+              echo "python -m pip install https://github.com/$GH_REPO/releases/download/$DRIVER_VERSION/dbt_redis_adbc-$VERSION-py3-none-any.whl"
+            else
+              echo "python -m pip install dbt-redis-adbc==$VERSION"
+            fi
             echo '```'
             echo
             gh release view "$DRIVER_VERSION" --json body --jq .body
