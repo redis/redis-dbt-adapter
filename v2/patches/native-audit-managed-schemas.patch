@@ -1,12 +1,11 @@
 --- a/crates/dbt-adapter-engine/tests/redis_adbc.rs
 +++ b/crates/dbt-adapter-engine/tests/redis_adbc.rs
-@@ -30,6 +30,9 @@
+@@ -30,6 +30,8 @@
          entrypoint: Some(b"AdbcDriverInit"),
      };
      let mut options = dbt_yaml::Mapping::new();
 +    options.insert("adbc.redis.schema_ownership".into(), "managed".into());
 +    options.insert("adbc.redis.live_tables".into(), false.into());
-+    options.insert("adbc.redis.default_schema".into(), "redis_managed".into());
      if let Ok(ca) = env::var("REDIS_TLS_CA_FILE") {
          options.insert("adbc.redis.tls_ca_file".into(), ca.into());
      }
