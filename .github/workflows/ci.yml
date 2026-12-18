@@ -293,6 +293,9 @@ jobs:
       - name: Test connection configuration without a server
         run: uv run pytest adapter/tests/unit -q
 
+      - name: Initialize the managed Redis catalog before parallel tests
+        run: make debug
+
       - name: make adapter-tests
         run: make adapter-tests
 
