@@ -97,7 +97,11 @@ def run_demo(source_schema):
         username=os.environ["REDIS_USERNAME"],
         password=os.environ["REDIS_PASSWORD"],
         time_zone=os.environ.get("REDIS_TIME_ZONE", ""),
-        driver_options={"adbc.redis.tls_ca_file": os.environ.get("REDIS_TLS_CA_FILE", "")},
+        driver_options={
+            "adbc.redis.schema_ownership": "managed",
+            "adbc.redis.live_tables": False,
+            "adbc.redis.tls_ca_file": os.environ.get("REDIS_TLS_CA_FILE", ""),
+        },
     )
     source = f'{quote(source_schema)}."int_trips_enriched"'
     target = f'{quote(schema)}.{quote(MODEL)}'
