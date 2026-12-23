@@ -114,6 +114,19 @@ The native fixtures select managed schema ownership and disable live tables.
 When serving dbt over Flight SQL, set these options on the
 [Flight server](../scripts/README.md#flight-sql-qualification).
 
+Add this `driver_options` entry to the Redis target profile to identify native
+dbt v2 connections in `CLIENT LIST`. It requires a driver build with
+[client integration support](https://github.com/redis/redis-adbc-driver/pull/1205).
+
+```yaml
+driver_options:
+  adbc.redis.client_integration: dbt
+```
+
+For a dbt-dedicated Flight deployment, set this option on the Flight server.
+See [Redis client identity](../v1/adapter/README.md#redis-client-identity) for
+the reported fields and Redis permissions.
+
 The runner checks the executable's major version, then parses using
 `type: redis_adbc`. It fails on an unregistered adapter rather than substituting
 another warehouse. For `--build`, it creates a random `dbt_v2_smoke_*` schema,

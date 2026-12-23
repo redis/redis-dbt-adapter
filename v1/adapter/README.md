@@ -64,6 +64,23 @@ absolute path. From your project, verify the connection with:
 dbt debug --profile redis_project
 ```
 
+### Redis client identity
+
+For native Redis connections, dbt supplies `adbc.redis.client_integration: dbt`
+to driver builds that support it. `CLIENT LIST` can show
+`lib-name=adbc-redis(go-redis,live,dbt)` and `lib-ver` with the driver's build
+version. The driver reports the backend (`go-redis` or `arrow`) and the
+connection's configured table mode (`live`, `managed`, or `unmanaged`). Redis
+7.2+ and the connection user's `+client|setinfo` ACL grant are required to record
+the identity. See [Redis CLIENT SETINFO](https://redis.io/docs/latest/commands/client-setinfo/).
+
+Support landed in [Redis ADBC driver PR #1205](https://github.com/redis/redis-adbc-driver/pull/1205),
+after v0.0.38. Earlier builds continue to connect without the `dbt` label.
+With a supporting driver, set `adbc.redis.client_integration: ""` in
+`driver_options` to omit the label.
+See the [validation record](../../docs/validation/client-setinfo.md) for the
+tested driver revisions and `CLIENT LIST` output.
+
 ### Flight SQL
 
 To use a separately deployed [Redis Arrow Flight server](https://github.com/redis/redis-apache-arrow-flight),
@@ -102,6 +119,11 @@ Configure `aggregate_pushdown`, `rename_rekey`, Redis read/write timeouts and
 other `adbc.redis.*` options on the server; the client rejects those settings.
 `driver_options` accepts Flight client options, including TLS root certificates
 and RPC timeouts. Cookie middleware cannot be disabled.
+
+The Flight server owns the Redis sockets and their client identity. A
+dbt-dedicated Flight server can set `--adbc-option adbc.redis.client_integration=dbt`
+when its Redis ADBC driver supports that option. The label applies to the entire
+server deployment, including connections opened for any other Flight clients.
 
 For TLS use `grpc+tls://` and configure certificate trust in the Flight client;
 username/password refer to the server's Flight authentication. Available TLS
@@ -142,7 +164,7 @@ The driver normally indexes supported columns already; this config additionally
 registers SQL names and requests indexing for the listed columns. Dropping a
 named SQL index forgets its name but retains shared physical Search fields.
 
-Use the latest stable driver release (currently v0.0.27). Its managed storage
+Use the latest stable driver release. Its managed storage
 requires a fresh, isolated database when moving from older storage formats;
 existing storage is rejected without modification. Rebuild models and reload
 sources into the new database; there is no automatic storage migration.

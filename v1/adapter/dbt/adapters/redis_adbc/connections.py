@@ -40,6 +40,7 @@ _PROFILE_OPTIONS = {
 _warned_keys: Set[str] = set()
 
 _FLIGHT_COOKIES = "adbc.flight.sql.rpc.with_cookie_middleware"
+_CLIENT_INTEGRATION = "adbc.redis.client_integration"
 
 
 def _option_value(value: Any) -> str:
@@ -361,7 +362,20 @@ class RedisAdbcConnectionManager(SQLConnectionManager):
         creds: RedisAdbcCredentials = connection.credentials
 
         def connect():
-            conn = dbapi.connect(driver=creds.driver_path(), db_kwargs=creds.db_kwargs(), autocommit=True)
+            driver = creds.driver_path()
+            options = creds.db_kwargs()
+            default_integration = creds.transport == "redis" and _CLIENT_INTEGRATION not in options
+            tagged_options = options | {_CLIENT_INTEGRATION: "dbt"} if default_integration else options
+            try:
+                conn = dbapi.connect(driver=driver, db_kwargs=tagged_options, autocommit=True)
+            except adbc_driver_manager.NotSupportedError as error:
+                # Released drivers from before client identity reject the option at initialization.
+                if (
+                    not default_integration
+                    or f"Unknown database option '{_CLIENT_INTEGRATION}'" not in str(error)
+                ):
+                    raise
+                conn = dbapi.connect(driver=driver, db_kwargs=options, autocommit=True)
             if creds.transport == "flightsql":
                 try:
                     # Prime the cookie before SET: the server starts a session

@@ -2,8 +2,10 @@
 
 from unittest.mock import MagicMock, patch
 
+import adbc_driver_manager
 import pytest
 from dbt.adapters.contracts.connection import Connection, ConnectionState
+from dbt.adapters.exceptions import FailedToConnectError
 from dbt_common.exceptions import DbtRuntimeError
 
 from dbt.adapters.redis_adbc.connections import RedisAdbcCredentials, RedisAdbcConnectionManager
@@ -18,6 +20,42 @@ def test_native_options_remain_native():
         "uri": "redis://localhost:6379/0", "adbc.redis.default_schema": 'a"b',
         "adbc.redis.rename_rekey": "false", "adbc.redis.time_zone": "UTC",
     }
+
+
+@pytest.mark.parametrize("driver_options, label", [
+    (None, "dbt"),
+    ({"adbc.redis.client_integration": ""}, ""),
+])
+def test_native_connection_reports_integration(driver_options, label):
+    creds = credentials(driver="/redis.so", driver_options=driver_options)
+    connection = Connection(type="redis_adbc", name="test", state=ConnectionState.INIT,
+                            transaction_open=False, credentials=creds)
+    with patch("dbt.adapters.redis_adbc.connections.dbapi.connect") as connect:
+        RedisAdbcConnectionManager.open(connection)
+    connect.assert_called_once()
+    assert connect.call_args.kwargs["db_kwargs"]["adbc.redis.client_integration"] == label
+
+
+@pytest.mark.parametrize("unknown_option, expected_open", [
+    ("adbc.redis.client_integration", True), ("adbc.redis.other", False),
+])
+def test_native_connection_only_retries_for_unsupported_integration(unknown_option, expected_open):
+    creds = credentials(driver="/redis.so")
+    connection = Connection(type="redis_adbc", name="test", state=ConnectionState.INIT,
+                            transaction_open=False, credentials=creds)
+    error = adbc_driver_manager.NotSupportedError(f"[redis] Unknown database option '{unknown_option}'")
+    with patch("dbt.adapters.redis_adbc.connections.dbapi.connect", side_effect=[error, MagicMock()]) as connect:
+        if expected_open:
+            RedisAdbcConnectionManager.open(connection)
+            assert connection.state == ConnectionState.OPEN
+        else:
+            with pytest.raises(FailedToConnectError, match="Unknown database option"):
+                RedisAdbcConnectionManager.open(connection)
+    attempts = [call.kwargs["db_kwargs"] for call in connect.call_args_list]
+    assert attempts == [
+        {**creds.db_kwargs(), "adbc.redis.client_integration": "dbt"},
+        *([creds.db_kwargs()] if expected_open else []),
+    ]
 
 
 def test_flight_options_do_not_include_backend_settings():
@@ -54,9 +92,10 @@ def test_flight_session_setup_and_escaping():
     cursor = conn.cursor.return_value.__enter__.return_value
     connection = Connection(type="redis_adbc", name="test", state=ConnectionState.INIT,
                             transaction_open=False, credentials=creds)
-    with patch("dbt.adapters.redis_adbc.connections.dbapi.connect", return_value=conn):
+    with patch("dbt.adapters.redis_adbc.connections.dbapi.connect", return_value=conn) as connect:
         RedisAdbcConnectionManager.open(connection)
     assert connection.state == ConnectionState.OPEN
+    assert "adbc.redis.client_integration" not in connect.call_args.kwargs["db_kwargs"]
     assert [call.args[0] for call in cursor.execute.call_args_list] == [
         "SELECT 1", 'SET search_path TO "a""b"', "SET TIME ZONE 'a''b'",
     ]
